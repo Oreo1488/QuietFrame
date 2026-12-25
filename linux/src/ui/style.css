@@ -1,0 +1,39 @@
+#qf {background:@bg; color:@fg;}
+#qf * {font-family: "Inter", "Noto Sans", sans-serif; font-size: 14px; color:@fg; text-shadow:none; -gtk-icon-shadow:none;}
+#qf .bar, #qf .sheet, #qf .card {background:@layer; border:1px solid @edge; border-radius:12px;}
+#qf button, #qf spinbutton, #qf entry {background:@layer; border:1px solid transparent; border-radius:7px; padding:7px 10px; box-shadow:none; min-height:20px;}
+#qf spinbutton, #qf spinbutton button, #qf entry {background:@raised; padding:3px 7px;}
+#qf button:hover, #qf .raised {background:@raised;}
+#qf button:focus {outline:1px solid @accent;outline-offset:-1px;}
+#qf button.action {background:@primary; padding:8px 18px;}
+#qf button.action:hover {background:shade(@primary,1.12);}
+#qf button.action label {color:#ffffff; font-weight:700;}
+#qf .brand {font-size:19px; font-weight:700;}
+#qf .heading {font-size:21px; font-weight:700;}
+#qf .caption {font-weight:600;}
+#qf .muted {color:@dim;font-size:13px;}
+#qf .accent, #qf .accent label {color:@accent; font-weight:600;}
+#qf .danger label {color:@danger;}
+#qf .card {padding:0; border:1px solid @edge; border-radius:10px;}
+#qf .card:hover {border-color:@accent;}
+#qf .placeholder {background:transparent; border:1px dashed @edge;}
+#qf .placeholder label {font-size:16px; font-weight:600; color:@accent;}
+#qf .frame {background:@raised;}
+#qf viewport, #qf scrolledwindow {background:transparent; border:none;}
+#qf button.selected, #qf .chosen, #qf .chosen button {background:@tint; color:@accent;}
+#qf button.selected label, #qf .chosen button label {color:@accent;font-weight:600;}
+#qf .filename {padding:6px 5px;}
+#qf check {background:@raised; color:@fg; border:1px solid @dim;}
+#qf check:checked {background:@primary; color:white; border-color:@primary;}
+#qf .note {font-size:13px;color:@dim;}
+#qf .message {color:@accent;}
+#qf button:disabled label {color:@dim;}
+#qf separator {background:@edge; min-width:1px;}
+#qf tooltip * {color:#ffffff;}
+#qf .bar, #qf .sheet {padding:9px;}
+#qf .sheet viewport {background:@layer;}
+#qf .stage > scrolledwindow > viewport {background:@bg;}
+#qf .sheet .filename {background:transparent;}
+#qf .sheet .chosen .filename {background:@tint;}
+#qf .sheet .filename:hover {background:@raised;}
+#qf .placeholder {background:transparent;}

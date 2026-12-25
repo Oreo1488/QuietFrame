@@ -62,7 +62,50 @@ pub fn regular(md: &fs::Metadata) -> bool {
         !md.is_symlink()
     }
 }
+// Exclude common remote filesystems before descending into mounted subfolders.
+#[cfg(target_os = "linux")]
+fn remote_mounts() -> Vec<PathBuf> {
+    fs::read_to_string("/proc/self/mountinfo")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (info, kind) = line.split_once(" - ")?;
+            let fs_type = kind.split_whitespace().next()?;
+            if !matches!(
+                fs_type,
+                "nfs"
+                    | "nfs4"
+                    | "cifs"
+                    | "smb3"
+                    | "smbfs"
+                    | "sshfs"
+                    | "davfs"
+                    | "9p"
+                    | "ceph"
+                    | "autofs"
+                    | "afs"
+                    | "glusterfs"
+                    | "fuse"
+            ) && !fs_type.starts_with("fuse.")
+            {
+                return None;
+            }
+            Some(PathBuf::from(
+                info.split_whitespace()
+                    .nth(4)?
+                    .replace("\\040", " ")
+                    .replace("\\011", "\t")
+                    .replace("\\012", "\n")
+                    .replace("\\134", "\\"),
+            ))
+        })
+        .collect()
+}
 pub fn local(p: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if !p.is_absolute() || remote_mounts().iter().any(|root| p.starts_with(root)) {
+        return false;
+    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -91,6 +134,8 @@ pub fn scan(cfg: &Settings) -> Vec<Photo> {
 fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     let mut photos = vec![];
     let mut known = HashSet::new();
+    #[cfg(target_os = "linux")]
+    let remote = remote_mounts();
     for (group, root) in cfg.folders.iter().enumerate() {
         if !active() {
             return None;
@@ -110,6 +155,10 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                 if !active() {
                     return None;
                 }
+                #[cfg(target_os = "linux")]
+                if remote.iter().any(|p| entry.path() == *p) {
+                    continue;
+                }
                 let Ok(md) = entry.metadata() else { continue };
                 if !regular(&md) {
                     continue;
@@ -127,8 +176,12 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_ascii_lowercase();
+                #[cfg(windows)]
+                let key = path.to_string_lossy().to_lowercase();
+                #[cfg(not(windows))]
+                let key = path.clone();
                 if matches!(ext.as_str(), "jpg" | "jpeg" | "bmp" | "png" | "webp")
-                    && known.insert(path.to_string_lossy().to_lowercase())
+                    && known.insert(key)
                 {
                     photos.push(Photo {
                         path,

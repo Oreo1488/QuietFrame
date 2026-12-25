@@ -1,0 +1,63 @@
+#[path = "../ui/mod.rs"]
+mod ui;
+
+use anyhow::{bail, ensure, Result};
+use quietframe_omarchy::{integration, Paths};
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("QuietFrame: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    let option = args.next();
+    let command = option.as_deref().map(|s| s.to_string_lossy());
+    if matches!(command.as_deref(), Some("--help" | "-h")) {
+        println!("QuietFrame for Omarchy {}", env!("CARGO_PKG_VERSION"));
+        println!("quietframe [--tray | --status | --enable [FOLDER ...] | --disable]");
+        return Ok(());
+    }
+
+    let paths = Paths::find()?;
+    match command.as_deref() {
+        Some("--disable") => integration::disable(&paths)?,
+        Some("--status") => {
+            let state = if integration::enabled(&paths) {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            println!("{state}");
+        }
+        Some("--enable") => {
+            let mut prefs = paths.prefs()?;
+            let mut folders = Vec::new();
+            for folder in args {
+                let absolute = std::path::absolute(folder)?;
+                ensure!(
+                    quietframe::local(&absolute) && absolute.is_dir(),
+                    "Нужны локальные папки без ссылок"
+                );
+                let path = absolute.canonicalize()?;
+                ensure!(
+                    quietframe::local(&path) && path.to_str().is_some(),
+                    "Нужен локальный путь в UTF-8"
+                );
+                if !folders.contains(&path) {
+                    folders.push(path);
+                }
+            }
+            if !folders.is_empty() {
+                prefs.photos.folders = folders;
+            }
+            integration::apply(&paths, &prefs)?;
+        }
+        Some("--tray") => ui::run(paths, true)?,
+        None => ui::run(paths, false)?,
+        Some(_) => bail!("Неизвестная команда. См. quietframe --help"),
+    }
+    Ok(())
+}

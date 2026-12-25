@@ -1,0 +1,80 @@
+name: Linux • Omarchy x86_64
+
+on:
+  push:
+    branches: ['linux/omarchy']
+    tags: ['linux-v*']
+  pull_request:
+    branches: ['linux/omarchy']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and package for Omarchy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up GTK 3 and Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev desktop-file-utils
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt
+          rustup override set 1.88.0
+      - name: Check Rust formatting and test shared code
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path linux/Cargo.toml -- --check
+          cargo test --locked --lib
+      - name: Test Hyprlock integration in an isolated profile
+        working-directory: linux
+        run: |
+          cargo test --locked --release
+          cargo build --locked --release
+      - name: Check package, launcher and rollback
+        run: |
+          linux/package.sh
+          linux/tests/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: QuietFrame-Omarchy
+          path: linux/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish Linux prerelease
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/linux-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: QuietFrame-Omarchy
+          path: dist
+      - name: Verify archive and keep Windows as Latest
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Keeping the existing release."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+            --title "QuietFrame ${GITHUB_REF_NAME#linux-v} · Omarchy x86_64" \
+            --notes-file ../linux/RELEASE.md QuietFrame-Omarchy-x86_64.tar.gz SHA256SUMS.txt
