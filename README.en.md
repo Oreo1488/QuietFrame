@@ -5,10 +5,10 @@
 <p align="center"><b>A local photo slideshow for the Windows 11 lock screen</b></p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?label=QuietFrame&amp;color=176856"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=176856&amp;label=QuietFrame"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows_11-x64-2164b4">
   <img alt="Rust 1.88" src="https://img.shields.io/badge/Rust-1.88-b65027?logo=rust">
-  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?label=Windows%20x64"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-455667"></a>
 </p>
 
