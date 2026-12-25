@@ -1,0 +1,16 @@
+name: Идея · Feature request
+description: Предложите улучшение QuietFrame. / Suggest an improvement.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что вы хотите сделать? · What are you trying to do?
+      description: Опишите ситуацию без личных данных. / Describe the use case without private details.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Как должна работать эта функция? · How should it work?
+    validations:
+      required: true

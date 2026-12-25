@@ -1,0 +1,46 @@
+name: Ошибка · Bug report
+description: Опишите сбой, чтобы его можно было воспроизвести. / Help reproduce a problem.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная страница.** Уберите имена, личные фото и пути к файлам. Не прикрепляйте всю папку QuietFrame.
+        **This page is public.** Remove personal photos, names and file paths. Do not attach your data folder.
+  - type: input
+    id: version
+    attributes:
+      label: Версии QuietFrame и Windows · QuietFrame and Windows versions
+      placeholder: QuietFrame 0.7.0, Windows 11 Home 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Где произошла ошибка? · Where did it happen?
+      options:
+        - Блокировка Win + L / Manual lock
+        - После сна / Wake from sleep
+        - Папки или предпросмотр / Folders or preview
+        - Запуск или трей / Startup or tray
+        - Другое / Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить? · Steps to reproduce
+      description: Укажите интервал и источник питания, если это важно. / Include the interval and power source if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Что ожидали и что произошло? · Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Фрагмент журнала без личных данных · Redacted log excerpt
+      description: Журнал → Открыть лог. Достаточно нескольких строк. / A few relevant lines are enough.
+      render: text

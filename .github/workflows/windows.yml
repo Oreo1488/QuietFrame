@@ -1,0 +1,84 @@
+name: Windows x64
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and package
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Rust and the Windows resource compiler
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" |
+                Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) { throw "Windows SDK rc.exe is missing" }
+          $rc.DirectoryName >> $env:GITHUB_PATH
+      - name: Check formatting
+        run: cargo +1.88.0 fmt --all -- --check
+      - name: Run tests
+        run: cargo +1.88.0 test --locked
+      - name: Build Windows application
+        run: cargo +1.88.0 build --locked --release
+      - name: Package and verify files
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            python scripts/package.py --tag $env:GITHUB_REF_NAME
+          } else {
+            python scripts/package.py
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: QuietFrame-win64
+          path: |
+            release/QuietFrame.exe
+            release/QuietFrame-win64.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: QuietFrame-win64
+          path: release
+      - name: Publish a new tag without replacing an existing release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          sha256sum --check SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "This release already exists. Its assets will be preserved."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "QuietFrame $GITHUB_REF_NAME" --generate-notes \
+            --notes "Windows 11 x64 · [ZIP](https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/QuietFrame-win64.zip) · [Руководство](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.ru.md) · [English](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.en.md) · [MIT](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/LICENSE) · [Third-party notices](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/THIRD-PARTY-NOTICES.txt)" \
+            QuietFrame-win64.zip QuietFrame.exe SHA256SUMS.txt
