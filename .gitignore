@@ -1,0 +1,24 @@
+/target/
+/dist/
+/release/
+/SHA256.txt
+*.exe
+*.pdb
+*.zip
+*.log
+__pycache__/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Runtime data and local configuration
+config.json
+settings.json
+cursor.json
+journal.txt
+previous.txt
+frame-*.jpg
+task.xml
+.env
+.env.*
