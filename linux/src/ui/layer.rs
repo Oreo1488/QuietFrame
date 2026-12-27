@@ -105,7 +105,10 @@ impl Output {
             (shell.init)(w);
             (shell.namespace)(w, c"quietframe-wallpaper".as_ptr());
             (shell.monitor)(w, monitor.as_ptr());
-            (shell.layer)(w, 0); // GTK_LAYER_SHELL_LAYER_BACKGROUND
+            // Ordering between two BACKGROUND surfaces varies by compositor.
+            // BOTTOM is above swaybg, below ordinary windows and Omarchy's
+            // TOP Waybar, even if a theme switch launches swaybg again.
+            (shell.layer)(w, 1); // GTK_LAYER_SHELL_LAYER_BOTTOM
             (shell.keyboard)(w, 0); // GTK_LAYER_SHELL_KEYBOARD_MODE_NONE
             (shell.zone)(w, -1); // also paint underneath Waybar
             for edge in 0..4 {
@@ -153,10 +156,7 @@ impl Background {
         self.images.replace(Images::default());
     }
 
-    pub fn sync(&mut self, remap: bool) {
-        if remap {
-            self.outputs.clear();
-        }
+    pub fn sync(&mut self) {
         if self.images.borrow().current.is_none() {
             return;
         }
@@ -186,7 +186,7 @@ impl Background {
             imgs.opacity = if fade { 0. } else { 1. };
             fade
         };
-        self.sync(false);
+        self.sync();
         for output in &self.outputs {
             output.window.queue_draw();
         }

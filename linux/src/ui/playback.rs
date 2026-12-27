@@ -16,7 +16,6 @@ pub(super) struct Playback {
     pub enabled: Cell<bool>,
     pub message: Cell<&'static str>,
     task: RefCell<Option<glib::JoinHandle<()>>>,
-    monitor: RefCell<Option<gio::FileMonitor>>,
     pub background: RefCell<layer::Background>,
 }
 
@@ -212,42 +211,15 @@ impl Ui {
             let weak = Rc::downgrade(self);
             d.connect_monitor_added(move |_, _| {
                 if let Some(ui) = weak.upgrade() {
-                    ui.play.background.borrow_mut().sync(false)
+                    ui.play.background.borrow_mut().sync()
                 }
             });
             let weak = Rc::downgrade(self);
             d.connect_monitor_removed(move |_, _| {
                 if let Some(ui) = weak.upgrade() {
-                    ui.play.background.borrow_mut().sync(false)
+                    ui.play.background.borrow_mut().sync()
                 }
             });
-        }
-        // Omarchy restarts swaybg after replacing its symlink. Remap our
-        // surface after that change, even for a single-photo collection.
-        let file = gio::File::for_path(&self.paths.fallback);
-        if let Some(parent) = file.parent() {
-            if let Ok(monitor) =
-                parent.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-            {
-                let weak = Rc::downgrade(self);
-                let pending = RefCell::new(None::<glib::JoinHandle<()>>);
-                monitor.connect_changed(move |_, changed, other, _| {
-                    if changed != &file && other != Some(&file) {
-                        return;
-                    }
-                    if let Some(task) = pending.take() {
-                        task.abort();
-                    }
-                    let weak = weak.clone();
-                    pending.replace(Some(glib::spawn_future_local(async move {
-                        glib::timeout_future(Duration::from_millis(1000)).await;
-                        if let Some(ui) = weak.upgrade() {
-                            ui.play.background.borrow_mut().sync(true);
-                        }
-                    })));
-                });
-                self.play.monitor.replace(Some(monitor));
-            }
         }
         if let Some(d) = cfg.filter(|d| d.enabled) {
             self.play.enabled.set(true);

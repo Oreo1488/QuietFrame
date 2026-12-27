@@ -40,7 +40,7 @@ printf 'xwayland disable\noutput * mode 800x500\n' > config
 sway --config "$PWD/config" >sway.log 2>&1 &
 compositor=$!
 cleanup() {
-    if (( $? )); then tail -30 sway.log app.log bg.log .cache/quietframe/journal.log || true; fi
+    if (( $? )); then sha256sum *.ppm || true; tail -n 30 sway.log app.log bg.log .cache/quietframe/journal.log || true; fi
     for pid in ${ap:-} ${bg:-} "$compositor"; do kill "$pid" 2>/dev/null || true; done
     wait || true
 }
@@ -85,13 +85,23 @@ cmp first.ppm resumed.ppm
 wait_for 'новый кадр' 4
 grim -t ppm manual.ppm
 cmp second.ppm manual.ppm
+kill -0 "$bg"
+[[ $(readlink .config/omarchy/current/background) == unchanged ]]
+# Simulate omarchy-theme-bg-set replacing the symlink and restarting swaybg.
+ln -nsf next-theme .config/omarchy/current/background
+kill "$bg"
+wait "$bg" || true
+swaybg -c '#192631' >>bg.log 2>&1 & bg=$!
+sleep 1.8
+grim -t ppm themed.ppm
+cmp manual.ppm themed.ppm
 "$app" --desktop-disable
 sleep .6
 grim -t ppm after.ppm
 kill -0 "$bg"
 cmp before.ppm after.ppm
 cmp original .config/hypr/hyprlock.conf
-[[ $(readlink .config/omarchy/current/background) == unchanged ]]
+[[ $(readlink .config/omarchy/current/background) == next-theme ]]
 cat .cache/quietframe/journal.log
-echo "Wayland wallpaper, DPMS pause, resume, manual advance and restore passed."
+echo "Wayland wallpaper, DPMS pause, resume, manual advance, theme change and restore passed."
 SESSION
