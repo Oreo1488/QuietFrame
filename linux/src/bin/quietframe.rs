@@ -17,7 +17,7 @@ fn run() -> Result<()> {
     let command = option.as_deref().map(|s| s.to_string_lossy());
     if matches!(command.as_deref(), Some("--help" | "-h")) {
         println!("QuietFrame for Omarchy {}", env!("CARGO_PKG_VERSION"));
-        println!("quietframe [--tray | --status | --enable [FOLDER ...] | --disable]");
+        println!("quietframe [--tray | --desktop | --next | --desktop-disable | --status | --enable [FOLDER ...] | --disable]");
         return Ok(());
     }
 
@@ -55,8 +55,9 @@ fn run() -> Result<()> {
             }
             integration::apply(&paths, &prefs)?;
         }
-        Some("--tray") => ui::run(paths, true)?,
-        None => ui::run(paths, false)?,
+        Some("--tray" | "--desktop" | "--next" | "--desktop-disable") | None => {
+            ui::run(paths, command.as_deref())?
+        }
         Some(_) => bail!("Неизвестная команда. См. quietframe --help"),
     }
     Ok(())

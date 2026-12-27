@@ -15,6 +15,10 @@ if [[ -e $cfg || -L $cfg ]]; then
     if [[ $state == enabled ]]; then "$bin/quietframe" --disable; fi
     if grep -q 'quietframe-frame' "$cfg"; then fail 'В hyprlock.conf осталась ссылка на QuietFrame. Проверьте конфиг.'; fi
 fi
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/io.github.Oreo1488.QuietFrame.desktop"
+if [[ -f $autostart && ! -L $autostart ]] && grep -Fxq 'X-QuietFrame-Managed=true' "$autostart"; then
+    rm -- "$autostart"
+fi
 rm -- "$bin/quietframe" "$bin/quietframe-frame" "$apps/io.github.Oreo1488.QuietFrame.desktop" \
     "$HOME/.local/share/icons/hicolor/scalable/apps/quietframe.svg" "$manifest"
 rmdir -- "$meta" 2>/dev/null || true

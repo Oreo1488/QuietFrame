@@ -8,7 +8,7 @@ fail() { printf 'QuietFrame: %s\n' "$*" >&2; exit 1; }
 [[ -x ./quietframe && -x ./quietframe-frame ]] || fail 'Распакуйте архив целиком или запустите ./package.sh после сборки.'
 ./quietframe --help >/dev/null || fail 'Проверьте наличие GTK 3 (пакет gtk3) и системных библиотек.'
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf"
-command -v hyprlock >/dev/null && [[ -f $cfg ]] || printf '%s\n' 'Для показа нужны Hyprlock и стандартный конфиг Omarchy.' >&2
+command -v hyprlock >/dev/null && [[ -f $cfg ]] || printf '%s\n' 'Для показа при блокировке нужны Hyprlock и стандартный конфиг Omarchy.' >&2
 bin="$HOME/.local/bin"
 apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor/scalable/apps"
@@ -29,8 +29,8 @@ cat > "$tmp/launcher" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=QuietFrame
-Comment=Local photo slideshow for the Hyprlock lock screen
-Comment[ru]=Слайд-шоу локальных фото на экране блокировки
+Comment=Local photo slideshows for the desktop and Hyprlock
+Comment[ru]=Слайд-шоу локальных фото на рабочем столе и экране блокировки
 Exec="${bin//%/%%}/quietframe"
 Icon=quietframe
 Terminal=false

@@ -1,30 +1,26 @@
-**Первая бета QuietFrame для Omarchy (Arch Linux x86_64, Hyprland и Hyprlock).**
+**QuietFrame 0.8.0-beta.1 для Omarchy · Linux x86_64**
 
-[Скачать готовый архив](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.7.0-beta.1/QuietFrame-Omarchy-x86_64.tar.gz) · [SHA-256](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.7.0-beta.1/SHA256SUMS.txt) · [Инструкция и скриншоты](https://github.com/Oreo1488/QuietFrame/blob/linux-v0.7.0-beta.1/linux/README.md)
+[Скачать архив](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.8.0-beta.1/QuietFrame-Omarchy-x86_64.tar.gz) · [SHA-256](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.8.0-beta.1/SHA256SUMS.txt) · [Руководство со скриншотами](https://github.com/Oreo1488/QuietFrame/blob/linux-v0.8.0-beta.1/linux/README.md)
 
-- Локальные фото на настоящем экране блокировки. Показ работает с закрытым окном.
-- Предпросмотр и выбор снимков, четыре режима кадрирования, плавные переходы, тёмная и бежевая темы.
-- По умолчанию 5 секунд. Интервалы от сети и от батареи настраиваются отдельно.
-- Резервная копия конфигурации Hyprlock и восстановление при отключении. Установка без прав администратора.
+### Что нового
 
-### Быстрый старт
+- Слайд-шоу на рабочем столе Hyprland. Папки, исключения, очередь и интервалы настраиваются отдельно от Hyprlock.
+- Плавные переходы, ручная смена через `F6` и меню трея. По умолчанию снимки меняются раз в 5 секунд.
+- Пауза при блокировке, выключении дисплеев и по выбору при заряде до 15%.
+- Автозапуск при входе. При отключении показа снова виден фон темы Omarchy.
 
-Скачайте оба файла из Assets, откройте терминал в папке загрузки и выполните команды.
+### Как включить
+
+Завершите предыдущую версию через меню трея. Проверьте наличие `gtk3` и `gtk-layer-shell`. Скачайте оба файла из Assets в одну папку и выполните команды без `sudo`.
 
 ```bash
 sha256sum -c SHA256SUMS.txt &&
 tar -xzf QuietFrame-Omarchy-x86_64.tar.gz &&
 cd QuietFrame-Omarchy &&
 ./install.sh &&
-~/.local/bin/quietframe
+~/.local/bin/quietframe --desktop
 ```
 
-Выберите папку с несколькими снимками и нажмите **Включить**. Фотографии будут видны до ввода пароля. Нужны GTK 3 и стандартный конфиг Omarchy с одним общим фоном Hyprlock.
+На вкладке **Рабочий стол** проверьте папки и нажмите **Включить**. При первом открытии копируются сохранённые настройки блокировки. Для автоматического запуска отметьте **Интервал и питание → Запуск при входе**. Для смены обоев оставьте QuietFrame запущенным. Hyprlock по-прежнему работает при закрытом приложении.
 
-**Важно.** Omarchy может гасить экран уже через 3 секунды. Для проверки с включённым дисплеем выполните `OMARCHY_LOCK_ONLY=true omarchy-system-lock`. Команда блокирует текущий сеанс. Для отката нажмите **Отключить**.
-
-Проверены смена кадров и восстановление конфигурации в изолированном профиле Linux. Реальная блокировка, выход из сна и значок Waybar на Omarchy требуют проверки на устройстве.
-
----
-
-**English.** First Omarchy x86_64 beta. Requires GTK 3 and the stock Hyprlock configuration. Extract the archive and run `./install.sh` as your regular user. The interface is in Russian. The stable Windows build remains [available here](https://github.com/Oreo1488/QuietFrame/releases/latest).
+**Ограничения беты.** На всех мониторах отображается один снимок. Вывод обоев проверен в виртуальном сеансе Wayland с Sway, состояние питания дисплея имитировалось. Реальную блокировку и пробуждение под Omarchy ещё предстоит проверить.

@@ -89,7 +89,7 @@ pub fn battery(root: &Path) -> Option<u8> {
     }
     min
 }
-fn screen() -> Option<(u32, u32)> {
+pub(crate) fn screen() -> Option<(u32, u32)> {
     let mut cmd = Command::new("hyprctl")
         .args(["-j", "monitors"])
         .stdout(Stdio::piped())

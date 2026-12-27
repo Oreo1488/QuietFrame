@@ -1,0 +1,234 @@
+//! Wayland background layer. Leave swaybg, the theme symlink, panels,
+//! usable screen area and all input routing under the compositor's control.
+use anyhow::{ensure, Context, Result};
+use gtk::{cairo, gdk, glib, prelude::*};
+use std::{
+    cell::{OnceCell, RefCell},
+    ffi::{c_char, c_int, c_void},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+type Window = *mut gtk::ffi::GtkWindow;
+type SetInt = unsafe extern "C" fn(Window, c_int);
+
+struct Shell {
+    supported: unsafe extern "C" fn() -> c_int,
+    init: unsafe extern "C" fn(Window),
+    namespace: unsafe extern "C" fn(Window, *const c_char),
+    monitor: unsafe extern "C" fn(Window, *mut gdk::ffi::GdkMonitor),
+    layer: SetInt,
+    keyboard: SetInt,
+    zone: SetInt,
+    anchor: unsafe extern "C" fn(Window, c_int, c_int),
+}
+
+thread_local! {static SHELL: OnceCell<Shell> = const {OnceCell::new()};}
+
+pub fn check() -> Result<()> {
+    // Optional at runtime: a missing layer-shell library must not prevent
+    // disabling/restoring the user's existing Hyprlock configuration.
+    SHELL.with(|slot| unsafe {
+        if slot.get().is_none() {
+            let lib=libc::dlopen(c"libgtk-layer-shell.so.0".as_ptr(),libc::RTLD_NOW|libc::RTLD_LOCAL);
+            ensure!(!lib.is_null(),"Установите пакет gtk-layer-shell для рабочего стола.");
+            macro_rules! symbol {
+                ($name:literal,$ty:ty)=>{{
+                    let ptr=libc::dlsym(lib,$name.as_ptr());
+                    ensure!(!ptr.is_null(),"Обновите gtk-layer-shell.");
+                    std::mem::transmute::<*mut c_void,$ty>(ptr)
+                }};
+            }
+            // Keep the library loaded as it registers permanent GTypes.
+            let _=slot.set(Shell {
+                supported:symbol!(c"gtk_layer_is_supported",unsafe extern "C" fn()->c_int),
+                init:symbol!(c"gtk_layer_init_for_window",unsafe extern "C" fn(Window)),
+                namespace:symbol!(c"gtk_layer_set_namespace",unsafe extern "C" fn(Window,*const c_char)),
+                monitor:symbol!(c"gtk_layer_set_monitor",unsafe extern "C" fn(Window,*mut gdk::ffi::GdkMonitor)),
+                layer:symbol!(c"gtk_layer_set_layer",SetInt),
+                keyboard:symbol!(c"gtk_layer_set_keyboard_mode",SetInt),
+                zone:symbol!(c"gtk_layer_set_exclusive_zone",SetInt),
+                anchor:symbol!(c"gtk_layer_set_anchor",unsafe extern "C" fn(Window,c_int,c_int)),
+            });
+        }
+        ensure!((slot.get().unwrap().supported)()!=0,"Для обоев нужен Wayland с поддержкой layer-shell. Откройте QuietFrame в сеансе Omarchy.");
+        Ok(())
+    })
+}
+
+struct Output {
+    monitor: gdk::Monitor,
+    window: gtk::Window,
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.window.hide();
+        self.window.close();
+    }
+}
+
+#[derive(Default)]
+struct Images {
+    previous: Option<cairo::ImageSurface>,
+    current: Option<cairo::ImageSurface>,
+    opacity: f64,
+}
+
+fn draw(ctx: &cairo::Context, img: &cairo::ImageSurface, w: f64, h: f64, alpha: f64) {
+    let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
+    let scale = (w / iw).max(h / ih);
+    let _ = ctx.save();
+    ctx.translate((w - iw * scale) * 0.5, (h - ih * scale) * 0.5);
+    ctx.scale(scale, scale);
+    if ctx.set_source_surface(img, 0., 0.).is_ok() {
+        ctx.source().set_extend(cairo::Extend::Pad);
+        let _ = ctx.paint_with_alpha(alpha);
+    }
+    let _ = ctx.restore();
+}
+
+impl Output {
+    fn new(monitor: gdk::Monitor, images: Rc<RefCell<Images>>) -> Self {
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.set_decorated(false);
+        window.set_app_paintable(true);
+        window.set_accept_focus(false);
+        window.set_focus_on_map(false);
+        window.set_skip_taskbar_hint(true);
+        window.set_skip_pager_hint(true);
+        SHELL.with(|slot| unsafe {
+            let shell = slot
+                .get()
+                .expect("layer-shell checked before creating a background");
+            let w = window.as_ptr();
+            (shell.init)(w);
+            (shell.namespace)(w, c"quietframe-wallpaper".as_ptr());
+            (shell.monitor)(w, monitor.as_ptr());
+            (shell.layer)(w, 0); // GTK_LAYER_SHELL_LAYER_BACKGROUND
+            (shell.keyboard)(w, 0); // GTK_LAYER_SHELL_KEYBOARD_MODE_NONE
+            (shell.zone)(w, -1); // also paint underneath Waybar
+            for edge in 0..4 {
+                (shell.anchor)(w, edge, 1);
+            }
+        });
+        window.connect_realize(|w| {
+            w.input_shape_combine_region(Some(&cairo::Region::create()));
+            if let Some(gdk) = w.window() {
+                gdk.set_pass_through(true);
+            }
+        });
+        window.connect_draw(move |w, ctx| {
+            let (width, height) = (
+                f64::from(w.allocated_width()),
+                f64::from(w.allocated_height()),
+            );
+            let imgs = images.borrow();
+            if let Some(prev) = &imgs.previous {
+                draw(ctx, prev, width, height, 1.);
+            }
+            if let Some(cur) = &imgs.current {
+                draw(ctx, cur, width, height, imgs.opacity);
+            }
+            glib::Propagation::Stop
+        });
+        window.show_all();
+        Self { monitor, window }
+    }
+}
+
+#[derive(Default)]
+pub struct Background {
+    outputs: Vec<Output>,
+    images: Rc<RefCell<Images>>,
+    fade: Option<glib::JoinHandle<()>>,
+}
+
+impl Background {
+    pub fn clear(&mut self) {
+        if let Some(task) = self.fade.take() {
+            task.abort();
+        }
+        self.outputs.clear();
+        self.images.replace(Images::default());
+    }
+
+    pub fn sync(&mut self, remap: bool) {
+        if remap {
+            self.outputs.clear();
+        }
+        if self.images.borrow().current.is_none() {
+            return;
+        }
+        let Some(display) = gdk::Display::default() else {
+            return;
+        };
+        let monitors: Vec<_> = (0..display.n_monitors())
+            .filter_map(|idx| display.monitor(idx))
+            .collect();
+        self.outputs.retain(|o| monitors.contains(&o.monitor));
+        for monitor in monitors {
+            if !self.outputs.iter().any(|o| o.monitor == monitor) {
+                self.outputs.push(Output::new(monitor, self.images.clone()));
+            }
+        }
+    }
+
+    pub fn show(&mut self, surface: cairo::ImageSurface, smooth: bool) {
+        if let Some(task) = self.fade.take() {
+            task.abort();
+        }
+        let fade = {
+            let mut imgs = self.images.borrow_mut();
+            let old = imgs.current.replace(surface);
+            imgs.previous = if smooth { old } else { None };
+            let fade = imgs.previous.is_some();
+            imgs.opacity = if fade { 0. } else { 1. };
+            fade
+        };
+        self.sync(false);
+        for output in &self.outputs {
+            output.window.queue_draw();
+        }
+        if fade {
+            let imgs = self.images.clone();
+            let windows: Vec<_> = self.outputs.iter().map(|o| o.window.downgrade()).collect();
+            self.fade = Some(glib::spawn_future_local(async move {
+                let start = Instant::now();
+                loop {
+                    glib::timeout_future(Duration::from_millis(33)).await;
+                    let t = (start.elapsed().as_secs_f64() / 0.36).min(1.);
+                    imgs.borrow_mut().opacity = t * t * (3. - 2. * t);
+                    for w in windows.iter().filter_map(glib::WeakRef::upgrade) {
+                        w.queue_draw();
+                    }
+                    if t >= 1. {
+                        imgs.borrow_mut().previous = None;
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+}
+
+pub fn surface(pixels: Vec<u8>, width: i32, height: i32) -> Result<cairo::ImageSurface> {
+    cairo::ImageSurface::create_for_data(pixels, cairo::Format::Rgb24, width, height, width * 4)
+        .context("Не удалось подготовить фон рабочего стола")
+}
+
+pub fn size() -> (u32, u32) {
+    let Some(display) = gdk::Display::default() else {
+        return (1920, 1080);
+    };
+    let Some(monitor) = display.primary_monitor().or_else(|| display.monitor(0)) else {
+        return (1920, 1080);
+    };
+    let rect = monitor.geometry();
+    let (w, h) = (rect.width().max(1) as u32, rect.height().max(1) as u32);
+    let scale = (monitor.scale_factor() as f64).min(3840. / w.max(h) as f64);
+    (
+        (w as f64 * scale).max(1.) as u32,
+        (h as f64 * scale).max(1.) as u32,
+    )
+}

@@ -23,7 +23,7 @@ jobs:
       - name: Set up GTK 3 and Rust
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-3-dev desktop-file-utils
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev desktop-file-utils libgtk-layer-shell0 sway swaybg grim dbus-daemon
           rustup toolchain install 1.88.0 --profile minimal --component rustfmt
           rustup override set 1.88.0
       - name: Check Rust formatting and test shared code
@@ -36,6 +36,8 @@ jobs:
         run: |
           cargo test --locked --release
           cargo build --locked --release
+      - name: Exercise the desktop on headless Wayland
+        run: linux/tests/wayland.sh
       - name: Check package, launcher and rollback
         run: |
           linux/package.sh

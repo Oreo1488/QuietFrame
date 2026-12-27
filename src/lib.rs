@@ -62,6 +62,20 @@ pub fn regular(md: &fs::Metadata) -> bool {
         !md.is_symlink()
     }
 }
+// Never feed generated lock frames back into a slideshow of the home folder.
+#[cfg(target_os = "linux")]
+fn excluded_roots() -> Vec<PathBuf> {
+    let mut roots = remote_mounts();
+    if let Some(base) = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
+    {
+        roots.push(base.join("quietframe"));
+    }
+    roots
+}
+
 // Exclude common remote filesystems before descending into mounted subfolders.
 #[cfg(target_os = "linux")]
 fn remote_mounts() -> Vec<PathBuf> {
@@ -103,7 +117,10 @@ fn remote_mounts() -> Vec<PathBuf> {
 }
 pub fn local(p: &Path) -> bool {
     #[cfg(target_os = "linux")]
-    if !p.is_absolute() || remote_mounts().iter().any(|root| p.starts_with(root)) {
+    if !p.is_absolute()
+        || p.components().any(|v| v == std::path::Component::ParentDir)
+        || excluded_roots().iter().any(|root| p.starts_with(root))
+    {
         return false;
     }
     #[cfg(windows)]
@@ -135,7 +152,7 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     let mut photos = vec![];
     let mut known = HashSet::new();
     #[cfg(target_os = "linux")]
-    let remote = remote_mounts();
+    let excluded = excluded_roots();
     for (group, root) in cfg.folders.iter().enumerate() {
         if !active() {
             return None;
@@ -156,7 +173,7 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                     return None;
                 }
                 #[cfg(target_os = "linux")]
-                if remote.iter().any(|p| entry.path() == *p) {
+                if excluded.iter().any(|p| entry.path() == *p) {
                     continue;
                 }
                 let Ok(md) = entry.metadata() else { continue };

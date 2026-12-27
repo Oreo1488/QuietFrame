@@ -1,3 +1,4 @@
+pub mod desktop;
 pub mod integration;
 pub mod player;
 

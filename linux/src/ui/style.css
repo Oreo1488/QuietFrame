@@ -37,3 +37,8 @@
 #qf .sheet .chosen .filename {background:@tint;}
 #qf .sheet .filename:hover {background:@raised;}
 #qf .placeholder {background:transparent;}
+
+#qf .choice {background:@bg; border:1px solid @edge; border-radius:9px; padding:3px;}
+#qf button.target {background:transparent; padding:6px 10px;}
+#qf button.target:hover {background:@raised;}
+#qf button.target.selected {background:@tint;}

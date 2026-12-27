@@ -2,10 +2,10 @@
   <img src="docs/images/quietframe.svg" alt="" width="76">
 </p>
 <h1 align="center">QuietFrame</h1>
-<p align="center"><b>Слайд-шоу для экрана блокировки Omarchy</b> · Linux x86_64 · Hyprland + Hyprlock</p>
+<p align="center"><b>Слайд-шоу для рабочего стола и экрана блокировки Omarchy</b> · Linux x86_64 · Hyprland + Hyprlock</p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.7.0-beta.1/QuietFrame-Omarchy-x86_64.tar.gz"><b>Скачать Linux-бету</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.8.0-beta.1/QuietFrame-Omarchy-x86_64.tar.gz"><b>Скачать Linux-бету</b></a> ·
   <a href="linux/README.md">Установка и настройка</a> ·
   <a href="https://github.com/Oreo1488/QuietFrame/tree/main">Версия для Windows 11</a>
 </p>

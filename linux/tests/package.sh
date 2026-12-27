@@ -33,7 +33,15 @@ bin="$HOME/.local/bin"
 "$bin/quietframe" --enable "$HOME/Фото"
 [[ $("$bin/quietframe" --status) == enabled ]]
 [[ -s $("$bin/quietframe-frame") ]]
+startup="$HOME/.config/autostart/io.github.Oreo1488.QuietFrame.desktop"
+mkdir -p "$(dirname "$startup")"
+echo 'X-QuietFrame-Managed=true' > "$startup"
 ./uninstall.sh
+[[ ! -e $startup ]]
+./install.sh
+echo 'user-created' > "$startup"
+./uninstall.sh
+[[ $(cat "$startup") == user-created ]]
 cmp "$root/before" "$conf"
 [[ ! -e $bin/quietframe && ! -e $bin/quietframe-frame && -s $HOME/Фото/test.png ]]
 echo "Install, update, enable and uninstall passed."

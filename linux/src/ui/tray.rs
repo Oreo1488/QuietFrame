@@ -77,6 +77,29 @@ pub(super) fn install(ui: &Rc<Ui>, app: &gtk::Application) -> bool {
         menu.append(&item);
     }
     menu.append(&gtk::SeparatorMenuItem::new());
+    let show = gtk::MenuItem::with_label("Рабочий стол…");
+    let s = ui.clone();
+    show.connect_activate(move |_| {
+        s.restore();
+        if let Err(e) = s.select_target(true) {
+            s.dialog(&format!("{e:#}"), false);
+        }
+    });
+    menu.append(&show);
+    let next = gtk::MenuItem::with_label("Следующее фото");
+    let s = ui.clone();
+    next.connect_activate(move |_| s.skip_photo());
+    menu.append(&next);
+    let stop = gtk::MenuItem::with_label("Отключить обои");
+    let s = ui.clone();
+    stop.connect_activate(move |_| {
+        if let Err(e) = s.toggle_desktop(false) {
+            s.dialog(&format!("{e:#}"), false);
+        }
+    });
+    menu.append(&stop);
+    ui.tray_actions.replace(vec![next, stop]);
+    menu.append(&gtk::SeparatorMenuItem::new());
     let exit = gtk::MenuItem::with_label("Закрыть приложение");
     let s = ui.clone();
     let weak = app.downgrade();

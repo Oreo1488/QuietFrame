@@ -1,4 +1,6 @@
+mod layer;
 mod media;
+mod playback;
 mod tray;
 use anyhow::Result;
 use gtk::{
@@ -20,6 +22,11 @@ const PAGE: usize = 32;
 
 struct Ui {
     paths: Paths,
+    desktop: Cell<bool>,
+    targets: [gtk::Button; 2],
+    next: gtk::Button,
+    play: playback::Playback,
+    tray_actions: RefCell<Vec<gtk::MenuItem>>,
     prefs: RefCell<Prefs>,
     win: gtk::ApplicationWindow,
     css: gtk::CssProvider,
@@ -114,7 +121,7 @@ impl Ui {
     fn build(app: &gtk::Application, paths: Paths, prefs: Prefs) -> Rc<Self> {
         let win = gtk::ApplicationWindow::new(app);
         win.set_title("QuietFrame  •  Omarchy");
-        win.set_default_size(1100, 725);
+        win.set_default_size(1160, 740);
         win.set_size_request(860, 560);
         win.set_widget_name("qf");
         win.set_icon_name(Some("quietframe"));
@@ -143,12 +150,22 @@ impl Ui {
         let logo = gtk::Image::from_pixbuf(icon.pixbuf().as_ref());
         push(&top, &logo, false);
         let brand = label("QuietFrame", "brand");
-        brand.set_margin_end(12);
+        brand.set_margin_end(3);
         push(&top, &brand, false);
         push(&top, &gtk::Separator::new(V), false);
+        let targets = [
+            button("Блокировка", "target"),
+            button("Рабочий стол", "target"),
+        ];
+        let choice = section(H, 2, 0, "choice");
+        for item in &targets {
+            push(&choice, item, false);
+        }
+        push(&top, &choice, false);
         let add = button("＋  Добавить папку", "raised");
         push(&top, &add, false);
-        let refresh = button("↻  Обновить", "plain");
+        let refresh = button("↻", "plain");
+        refresh.set_tooltip_text(Some("Обновить папки (F5)"));
         push(&top, &refresh, false);
         let theme = button("", "raised");
         let apply = button("", "action");
@@ -173,6 +190,9 @@ impl Ui {
         for t in &tabs {
             push(&bar, t, false);
         }
+        let next = button("Следующее фото  ›", "raised");
+        next.set_tooltip_text(Some("Сменить обои (F6)"));
+        push(&bar, &next, false);
         let message = label("", "note");
         ellipsis(&message);
         message.set_xalign(1.);
@@ -184,6 +204,11 @@ impl Ui {
         push(&bar, &stat, false);
         let u = Rc::new(Ui {
             paths,
+            desktop: Cell::new(false),
+            targets,
+            next,
+            play: playback::Playback::default(),
+            tray_actions: RefCell::default(),
             prefs: RefCell::new(prefs),
             win,
             css,
@@ -211,7 +236,40 @@ impl Ui {
         u.palette();
         u.status();
         connect(&add, &u, Self::add);
-        connect(&refresh, &u, Self::rescan);
+        for (i, b) in u.targets.iter().enumerate() {
+            connect(b, &u, move |s| {
+                if let Err(e) = s.select_target(i == 1) {
+                    s.dialog(&format!("{e:#}"), false);
+                }
+            });
+        }
+        connect(&u.next, &u, Self::skip_photo);
+        connect(&refresh, &u, Self::refresh);
+        let weak = Rc::downgrade(&u);
+        add.set_tooltip_text(Some("Добавить папку"));
+        // Changing a button label requests another layout, even for identical text.
+        let last_layout = Cell::new(None);
+        u.win.connect_size_allocate(move |_, size| {
+            let width = size.width();
+            let layout = (width < 1070, width < 930, width < 1000);
+            if last_layout.replace(Some(layout)) == Some(layout) {
+                return;
+            }
+            brand.set_no_show_all(layout.0);
+            brand.set_visible(!layout.0);
+            add.set_label(if layout.1 {
+                "＋ Папка"
+            } else {
+                "＋  Добавить папку"
+            });
+            if let Some(s) = weak.upgrade() {
+                s.next.set_label(if layout.2 {
+                    "Далее  ›"
+                } else {
+                    "Следующее фото  ›"
+                });
+            }
+        });
         for (i, b) in u.tabs.iter().enumerate() {
             connect(b, &u, move |s| {
                 s.tab(if s.open_tab.get() == i + 1 { 0 } else { i + 1 })
@@ -228,11 +286,19 @@ impl Ui {
         });
         connect(&u.apply, &u, |s| s.change(true));
         connect(&u.save, &u, |s| {
-            if integration::enabled(&s.paths) {
+            if s.enabled() {
                 s.status();
                 return;
             }
-            match s.paths.save(&s.prefs.borrow()) {
+            let result = if s.desktop.get() {
+                s.paths.save_desktop(&quietframe_omarchy::desktop::Desktop {
+                    enabled: false,
+                    prefs: s.prefs.borrow().clone(),
+                })
+            } else {
+                s.paths.save(&s.prefs.borrow())
+            };
+            match result {
                 Err(e) => {
                     s.dialog(&format!("{e:#}"), false);
                 }
@@ -247,7 +313,7 @@ impl Ui {
         let weak = Rc::downgrade(&u);
         u.win.connect_key_press_event(move |_, e| {
             if let Some(s) = weak.upgrade() {
-                use gdk::keys::constants::{Escape as ESCAPE, F5};
+                use gdk::keys::constants::{Escape as ESCAPE, F5, F6};
                 match e.keyval() {
                     ESCAPE if s.expanded.get() => {
                         s.expanded.set(false);
@@ -258,7 +324,8 @@ impl Ui {
                         s.index.set(None);
                         s.show();
                     }
-                    F5 => s.rescan(),
+                    F5 => s.refresh(),
+                    F6 => s.skip_photo(),
                     _ => return glib::Propagation::Proceed,
                 }
                 return glib::Propagation::Stop;
@@ -303,12 +370,45 @@ impl Ui {
         self.message.set_text(text);
         self.message.set_tooltip_text(Some(text));
     }
-    fn status(&self) {
-        let enabled = integration::enabled(&self.paths);
-        self.stat.set_text(if enabled {
-            "●  Показ включён"
+    fn enabled(&self) -> bool {
+        if self.desktop.get() {
+            self.play.enabled.get()
         } else {
-            "○  Показ выключен"
+            integration::enabled(&self.paths)
+        }
+    }
+    fn refresh(self: &Rc<Self>) {
+        self.rescan();
+        if self.desktop.get() && self.play.enabled.get() {
+            self.skip_photo();
+        }
+    }
+    fn skip_photo(self: &Rc<Self>) {
+        if let Err(e) = self.next_desktop() {
+            self.dialog(&format!("{e:#}"), false);
+        }
+    }
+    fn status(&self) {
+        let enabled = self.enabled();
+        let desktop = self.desktop.get();
+        for (idx, b) in self.targets.iter().enumerate() {
+            if idx == usize::from(desktop) {
+                b.style_context().add_class("selected");
+            } else {
+                b.style_context().remove_class("selected");
+            }
+        }
+        for item in self.tray_actions.borrow().iter() {
+            item.set_sensitive(self.play.enabled.get());
+        }
+        self.next.set_no_show_all(!(desktop && enabled));
+        self.next.set_visible(desktop && enabled);
+        self.stat.set_text(&if !enabled {
+            "○  Показ выключен".to_string()
+        } else if desktop {
+            format!("●  {}", self.play.message.get())
+        } else {
+            "●  Показ включён".to_string()
         });
         if enabled {
             self.stat.style_context().add_class("accent")
@@ -383,6 +483,13 @@ impl Ui {
     }
     fn change(self: &Rc<Self>, enable: bool) {
         if self.busy.get() {
+            return;
+        }
+        if self.desktop.get() {
+            if let Err(e) = self.toggle_desktop(enable) {
+                self.paths.log(&format!("Рабочий стол • {e:#}"));
+                self.dialog(&format!("{e:#}"), false);
+            }
             return;
         }
         if enable && !integration::enabled(&self.paths) && !self.dialog(
@@ -866,7 +973,11 @@ impl Ui {
                 }
                 let smooth = gtk::CheckButton::with_label("Плавная смена");
                 smooth.set_active(p.smooth);
-                smooth.set_tooltip_text(Some("Использует общую настройку анимаций Hyprlock."));
+                smooth.set_tooltip_text(Some(if self.desktop.get() {
+                    "Плавный переход между обоями за 0,36 с."
+                } else {
+                    "Использует общую настройку анимаций Hyprlock."
+                }));
                 let s = self.clone();
                 smooth.connect_toggled(move |b| {
                     s.prefs.borrow_mut().smooth = b.is_active();
@@ -903,6 +1014,26 @@ impl Ui {
                     s.modified();
                 });
                 push(&row, &low, false);
+                if self.desktop.get() {
+                    let start = gtk::CheckButton::with_label("Запуск при входе");
+                    start.set_active(self.paths.startup_path().is_file());
+                    start
+                        .set_tooltip_text(Some("Запускать QuietFrame в трее через автозапуск XDG"));
+                    let s = self.clone();
+                    let updating = Cell::new(false);
+                    start.connect_toggled(move |b| {
+                        if updating.get() {
+                            return;
+                        }
+                        if let Err(e) = s.paths.startup(b.is_active()) {
+                            updating.set(true);
+                            b.set_active(!b.is_active());
+                            updating.set(false);
+                            s.dialog(&format!("{e:#}"), false);
+                        }
+                    });
+                    push(&self.drawer, &start, false);
+                }
             }
             3 => {
                 let text =
@@ -946,41 +1077,106 @@ impl Ui {
     }
 }
 
-pub fn run(paths: Paths, start_hidden: bool) -> Result<()> {
+pub fn run(paths: Paths, command: Option<&str>) -> Result<()> {
     let mut prefs = paths.prefs()?;
     if let Ok(theme) = fs::read_to_string(paths.config.join("theme")) {
         prefs.photos.beige = theme == "beige";
     }
-    let app = gtk::Application::new(Some("io.github.Oreo1488.QuietFrame"), Default::default());
+    let app = gtk::Application::new(
+        Some("io.github.Oreo1488.QuietFrame"),
+        gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE,
+    );
     let state = RefCell::new(None::<Rc<Ui>>);
-    app.connect_activate(move |app| {
-        if let Some(ui) = state.borrow().as_ref() {
-            ui.restore();
-            return;
-        }
-        let ui = Ui::build(app, paths.clone(), prefs.clone());
-        let has_tray = tray::install(&ui, app);
-        let s = ui.clone();
-        ui.win.connect_delete_event(move |_, _| {
-            if s.busy.get() {
-                return glib::Propagation::Stop;
+    app.connect_command_line(move |app, cmd| {
+        let args = cmd.arguments();
+        let option = args.get(1).and_then(|s| s.to_str());
+        if state.borrow().is_none() {
+            if matches!(option, Some("--next" | "--desktop-disable")) {
+                if option == Some("--desktop-disable") {
+                    return match paths.desktop().and_then(|d| {
+                        if let Some(mut cfg) = d {
+                            cfg.enabled = false;
+                            paths.save_desktop(&cfg)
+                        } else {
+                            Ok(())
+                        }
+                    }) {
+                        Ok(()) => 0,
+                        Err(e) => {
+                            eprintln!("{e:#}");
+                            1
+                        }
+                    };
+                }
+                eprintln!("Сначала запустите QuietFrame и включите рабочий стол.");
+                return 1;
             }
-            if has_tray {
-                s.win.hide();
-                s.loader.cancel();
-                clear(&s.stage);
-                glib::Propagation::Stop
-            } else if s.can_quit() {
-                glib::Propagation::Proceed
-            } else {
-                glib::Propagation::Stop
+            let cfg = match paths.desktop() {
+                Ok(v) => v,
+                Err(e) => {
+                    paths.log(&format!("Рабочий стол • {e:#}"));
+                    None
+                }
+            };
+            let ui = Ui::build(app, paths.clone(), prefs.clone());
+            let has_tray = tray::install(&ui, app);
+            if option == Some("--desktop") || cfg.as_ref().is_some_and(|v| v.enabled) {
+                let _ = ui.select_target(true);
             }
-        });
-        if !start_hidden || !has_tray {
-            ui.restore();
+            ui.attach_desktop(cfg);
+            ui.status();
+            let s = ui.clone();
+            ui.win.connect_delete_event(move |_, _| {
+                if s.busy.get() {
+                    return glib::Propagation::Stop;
+                }
+                if has_tray {
+                    s.win.hide();
+                    s.loader.cancel();
+                    clear(&s.stage);
+                    glib::Propagation::Stop
+                } else if s.can_quit() {
+                    s.play.stop();
+                    glib::Propagation::Proceed
+                } else {
+                    glib::Propagation::Stop
+                }
+            });
+            let s = ui.clone();
+            app.connect_shutdown(move |_| s.play.stop());
+            if option == Some("--tray")
+                && !has_tray
+                && (!ui.play.enabled.get() || app.dbus_connection().is_none())
+            {
+                ui.restore();
+            }
+            state.replace(Some(ui));
         }
-        state.replace(Some(ui));
+        let ui = state.borrow().as_ref().unwrap().clone();
+        let result = match option {
+            Some("--tray") => Ok(()),
+            Some("--next") => ui.next_desktop(),
+            Some("--desktop-disable") => ui.toggle_desktop(false),
+            Some("--desktop") => {
+                ui.restore();
+                ui.select_target(true)
+            }
+            _ => {
+                ui.restore();
+                Ok(())
+            }
+        };
+        if let Err(e) = result {
+            ui.paths.log(&format!("{e:#}"));
+            return 1;
+        }
+        0
     });
-    app.run_with_args(&["quietframe"]);
+    let mut args = vec!["quietframe"];
+    args.extend(command);
+    anyhow::ensure!(
+        app.run_with_args(&args) == glib::ExitCode::SUCCESS,
+        "Команда QuietFrame не выполнена"
+    );
     Ok(())
 }
