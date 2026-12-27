@@ -1,8 +1,8 @@
 [package]
 name = "quietframe"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
-description = "A local photo slideshow for the Windows 11 lock screen"
+description = "A local photo slideshow for the Windows 11 desktop and lock screen"
 license = "MIT"
 repository = "https://github.com/Oreo1488/QuietFrame"
 readme = "README.md"
@@ -41,6 +41,7 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_Power",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",

@@ -409,6 +409,17 @@ impl<'a> Canvas<'a> {
                     }
                 }
             }
+            Windows => {
+                for a in [2, 11] {
+                    for b in [2, 11] {
+                        self.box_(r(x + a, y + b, 7, 7), 1, c);
+                    }
+                }
+            }
+            Next => {
+                line(&[(4, 3), (13, 10), (4, 17), (4, 3)]);
+                line(&[(16, 3), (16, 17)]);
+            }
             Sync => {
                 arc(3, 3, 14, -155., 120.);
                 arc(3, 3, 14, 25., 120.);
@@ -518,6 +529,8 @@ impl<'a> Canvas<'a> {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
+    Windows,
+    Next,
     Add,
     Folder,
     Remove,

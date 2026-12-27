@@ -30,7 +30,7 @@ use windows_sys::Win32::{
 static ON: AtomicBool = AtomicBool::new(true);
 static STOP: AtomicBool = AtomicBool::new(false);
 static EVENTS: std::sync::OnceLock<mpsc::Sender<()>> = std::sync::OnceLock::new();
-fn locked() -> Result<bool> {
+pub(crate) fn locked() -> Result<bool> {
     unsafe {
         let mut p = null_mut();
         let mut len = 0;
@@ -45,14 +45,18 @@ fn locked() -> Result<bool> {
             "Ошибка WTS • {}",
             GetLastError()
         );
-        let result = if len as usize >= size_of::<WTSINFOEXW>() {
+        let flags = if !p.is_null() && len as usize >= size_of::<WTSINFOEXW>() {
             let info = &*p.cast::<WTSINFOEXW>();
-            info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == 0
+            (info.Level == 1).then(|| info.Data.WTSInfoExLevel1.SessionFlags)
         } else {
-            false
+            None
         };
         WTSFreeMemory(p.cast());
-        Ok(result)
+        match flags {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => anyhow::bail!("Неизвестное состояние сеанса Windows"),
+        }
     }
 }
 unsafe extern "system" fn events(h: HWND, msg: u32, w: usize, l: isize) -> isize {

@@ -1,4 +1,4 @@
-use super::Schedule;
+use super::{Schedule, Target};
 use crate::win::{tray_at_login, wide};
 use std::{
     ptr::null,
@@ -16,6 +16,10 @@ pub const INTERVAL: usize = 7102;
 pub const TOGGLE: usize = 7103;
 pub const EXIT: usize = 7104;
 pub const LOGIN: usize = 7105;
+pub const DESKTOP: usize = 7106;
+pub const NEXT: usize = 7107;
+pub const SHOW_LOCK: usize = 7108;
+pub const SHOW_DESKTOP: usize = 7109;
 const ID: u32 = 1;
 static RESTART: AtomicU32 = AtomicU32::new(0);
 pub fn explorer_restarted(m: u32) -> bool {
@@ -41,7 +45,7 @@ impl Tray {
             info.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
             info.uCallbackMessage = CALLBACK;
             info.hIcon = icon;
-            let title = wide("QuietFrame • Слайд-шоу экрана блокировки");
+            let title = wide("QuietFrame • Рабочий стол и блокировка");
             info.szTip[..title.len()].copy_from_slice(&title);
             Self {
                 info,
@@ -99,7 +103,15 @@ pub enum Event {
     Menu(i32, i32),
 }
 
-pub(super) fn menu(h: HWND, x: i32, y: i32, schedule: Schedule, deferred: bool) {
+pub(super) fn menu(
+    h: HWND,
+    x: i32,
+    y: i32,
+    schedule: Schedule,
+    target: Target,
+    desktop: bool,
+    deferred: bool,
+) {
     unsafe {
         let popup = CreatePopupMenu();
         if popup.is_null() {
@@ -113,9 +125,27 @@ pub(super) fn menu(h: HWND, x: i32, y: i32, schedule: Schedule, deferred: bool) 
             wide("Интервал и питание").as_ptr(),
         );
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        let (desktop_id, caption) = if desktop {
+            (DESKTOP, "Отключить показ на рабочем столе")
+        } else if deferred || target != Target::Desktop {
+            (SHOW_DESKTOP, "Настроить рабочий стол…")
+        } else {
+            (DESKTOP, "Включить показ на рабочем столе")
+        };
+        AppendMenuW(popup, MF_STRING, desktop_id, wide(caption).as_ptr());
+        if desktop {
+            AppendMenuW(
+                popup,
+                MF_STRING,
+                NEXT,
+                wide("Следующее фото на рабочем столе").as_ptr(),
+            );
+        }
         let (id, title) = match schedule {
             Schedule::Enabled => (TOGGLE, "Отключить показ при блокировке"),
-            Schedule::Disabled if deferred => (OPEN, "Выбрать фото для показа"),
+            Schedule::Disabled if deferred || target != Target::Lock => {
+                (SHOW_LOCK, "Настроить экран блокировки…")
+            }
             Schedule::Disabled => (TOGGLE, "Включить показ при блокировке"),
             Schedule::Checking => (TOGGLE, "Проверка автозапуска…"),
             Schedule::Failed => (TOGGLE, "Повторить проверку автозапуска"),
@@ -139,7 +169,7 @@ pub(super) fn menu(h: HWND, x: i32, y: i32, schedule: Schedule, deferred: bool) 
             popup,
             MF_STRING | login,
             LOGIN,
-            wide("Значок в трее при входе в Windows").as_ptr(),
+            wide("Запускать в трее при входе в Windows").as_ptr(),
         );
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
         AppendMenuW(popup, MF_STRING, EXIT, wide("Выйти из QuietFrame").as_ptr());

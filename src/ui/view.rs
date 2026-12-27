@@ -37,7 +37,7 @@ impl App {
         };
         let bg = match style {
             Primary => Some(if over {
-                if self.cfg.beige {
+                if self.profiles.cfg.beige {
                     0x125246
                 } else {
                     0x2475BE
@@ -108,43 +108,67 @@ impl App {
         let p = d.p;
         d.panel(r(14, 12, w - 28, 64), 12, p.layer, p.line);
         d.logo(32, 27);
-        d.text(r(75, 12, 121, 64), "QuietFrame", BRAND, p.text, LEFT);
-        d.box_(r(204, 29, 1, 30), 0, p.line);
+        let x = if w >= 1030 {
+            d.text(r(75, 12, 121, 64), "QuietFrame", BRAND, p.text, LEFT);
+            206
+        } else {
+            82
+        };
+        let desktop = self.profiles.target == Target::Desktop;
+        d.panel(r(x, 21, 322, 46), 10, p.bg, p.line);
         self.button(
             d,
-            r(219, 25, 167, 38),
+            r(x + 4, 25, 144, 38),
+            Select(Target::Lock),
+            Some(Icon::Lock),
+            "Блокировка",
+            if desktop { Plain } else { Active },
+        );
+        self.button(
+            d,
+            r(x + 150, 25, 168, 38),
+            Select(Target::Desktop),
+            Some(Icon::Monitor),
+            "Рабочий стол",
+            if desktop { Active } else { Plain },
+        );
+        let add = x + 339;
+        let free = w - 228 - add;
+        let add_width = if free >= 265 { 167 } else { 44 };
+        self.button(
+            d,
+            r(add, 25, add_width, 38),
             Add,
             Some(Icon::Add),
-            "Добавить папку",
+            if add_width > 44 {
+                "Добавить папку"
+            } else {
+                ""
+            },
             Quiet,
         );
-        let compact = w < 958;
-        let step = if compact { 46 } else { 132 };
         self.button(
             d,
-            r(394, 25, step - 4, 38),
+            r(add + add_width + 6, 25, 42, 38),
             Refresh,
             Some(Icon::Sync),
-            if compact { "" } else { "Обновить" },
+            "",
             Plain,
         );
+        let label = free >= 364;
         self.button(
             d,
-            r(394 + step, 25, if compact { 42 } else { 201 }, 38),
-            Lock,
-            Some(Icon::Lock),
-            if compact {
-                ""
-            } else {
-                "Экран блокировки"
-            },
+            r(add + add_width + 53, 25, if label { 140 } else { 42 }, 38),
+            Personalize,
+            Some(Icon::Windows),
+            if label { "Фон Windows" } else { "" },
             Plain,
         );
         self.button(
             d,
             r(w - 222, 25, 40, 38),
             Theme,
-            Some(if self.cfg.beige {
+            Some(if self.profiles.cfg.beige {
                 Icon::Moon
             } else {
                 Icon::Sun
@@ -154,14 +178,26 @@ impl App {
         );
         d.box_(r(w - 169, 30, 1, 28), 0, p.line);
         let arm = r(w - 155, 25, 123, 38);
-        match self.schedule {
+        let action = Arm(self.profiles.target);
+        let state = if desktop {
+            if self.profiles.enabled {
+                Schedule::Enabled
+            } else {
+                Schedule::Disabled
+            }
+        } else {
+            self.schedule
+        };
+        match state {
             Schedule::Checking => {
                 d.box_(arm, 7, p.raised);
                 d.text(arm, "Проверка…", STRONG, p.dim, CENTER);
             }
-            Schedule::Failed => self.button(d, arm, Arm, Some(Icon::Sync), "Повторить", Warn),
-            Schedule::Disabled => self.button(d, arm, Arm, Some(Icon::Play), "Включить", Primary),
-            Schedule::Enabled => self.button(d, arm, Arm, Some(Icon::Stop), "Отключить", Active),
+            Schedule::Failed => self.button(d, arm, action, Some(Icon::Sync), "Повторить", Warn),
+            Schedule::Disabled => {
+                self.button(d, arm, action, Some(Icon::Play), "Включить", Primary)
+            }
+            Schedule::Enabled => self.button(d, arm, action, Some(Icon::Stop), "Отключить", Active),
         }
     }
     fn bottom(&mut self, d: &Canvas, w: i32, h: i32) -> i32 {
@@ -186,7 +222,24 @@ impl App {
             }
         }
         let total: usize = self.gallery.albums.iter().map(|a| a.included).sum();
-        if w >= 892 {
+        let desktop = self.profiles.target == Target::Desktop;
+        let next = desktop && self.profiles.enabled;
+        if next {
+            let big = w >= 920;
+            self.button(
+                d,
+                r(475, y + 13, if big { 166 } else { 44 }, 38),
+                NextPhoto,
+                Some(Icon::Next),
+                if big {
+                    "Следующее фото"
+                } else {
+                    ""
+                },
+                Quiet,
+            );
+        }
+        if w >= if next { 1080 } else { 892 } {
             let x = w - 424;
             d.icon(x, y + 22, Icon::Photo, p.dim);
             let text = if self.scanning {
@@ -197,11 +250,28 @@ impl App {
             d.text(r(x + 28, y, 150, 64), &text, SMALL, p.text, LEFT);
         }
         d.box_(r(w - 235, y + 20, 1, 24), 0, p.line);
-        let (status, c) = match self.schedule {
-            Schedule::Checking => ("Проверка запуска…", p.dim),
-            Schedule::Failed => ("Ошибка проверки", p.danger),
-            Schedule::Enabled => ("Автозапуск включён", p.success),
-            Schedule::Disabled => ("Автозапуск выключен", p.dim),
+        use wallpaper::Status;
+        let (status, c) = if desktop {
+            if !self.profiles.enabled {
+                ("Показ выключен", p.dim)
+            } else {
+                match self.wallpaper.status {
+                    Status::Starting => ("Подготовка обоев…", p.dim),
+                    Status::Playing => ("Показ включён", p.success),
+                    Status::Paused => ("Пауза", p.warm),
+                    Status::LowBattery => ("Пауза • заряд ≤ 15%", p.warm),
+                    Status::Single => ("Выбрано одно фото", p.success),
+                    Status::Empty => ("Нет доступных фото", p.warm),
+                    Status::Error => ("Ошибка • см. журнал", p.danger),
+                }
+            }
+        } else {
+            match self.schedule {
+                Schedule::Checking => ("Проверка запуска…", p.dim),
+                Schedule::Failed => ("Ошибка проверки", p.danger),
+                Schedule::Enabled => ("Автозапуск включён", p.success),
+                Schedule::Disabled => ("Автозапуск выключен", p.dim),
+            }
         };
         d.dot(w - 214, y + 28, 8, c);
         d.text(r(w - 197, y, 175, 64), status, SMALL, c, LEFT);
@@ -232,7 +302,11 @@ impl App {
                         Mode(i),
                         None,
                         s,
-                        if self.cfg.mode == i { Active } else { Quiet },
+                        if self.profiles.cfg.mode == i {
+                            Active
+                        } else {
+                            Quiet
+                        },
                     );
                 }
                 let x = 32 + 4 * cw + 13;
@@ -249,7 +323,7 @@ impl App {
                     r(x, top + 46, 127, 39),
                     Dark,
                     Some(Icon::Moon),
-                    &format!("{} %", self.cfg.dark),
+                    &format!("{} %", self.profiles.cfg.dark),
                     Quiet,
                 );
                 self.button(
@@ -257,7 +331,7 @@ impl App {
                     r(x + 137, top + 46, 127, 39),
                     Blur,
                     Some(Icon::Photo),
-                    &format!("{}", self.cfg.blur),
+                    &format!("{}", self.profiles.cfg.blur),
                     Quiet,
                 );
             }
@@ -282,7 +356,7 @@ impl App {
                     r(w - 406, top + 6, 320, 34),
                     Economy,
                     "Один кадр при заряде 15% и ниже",
-                    self.cfg.save_power,
+                    self.profiles.cfg.save_power,
                 );
                 for (row, (src, icon, label)) in [
                     (Supply::Mains, Icon::Clock, "От сети"),
@@ -292,7 +366,7 @@ impl App {
                 .enumerate()
                 {
                     let yy = top + 46 + row as i32 * 43;
-                    let value = self.cfg.interval(src);
+                    let value = self.profiles.cfg.interval(src);
                     d.icon(34, yy + 7, icon, p.dim);
                     d.text(r(63, yy, 96, 34), label, STRONG, p.text, LEFT);
                     self.button(
@@ -384,21 +458,21 @@ impl App {
     }
     fn home(&mut self, d: &Canvas, w: i32, bottom: i32) {
         let p = d.p;
-        let n = self.cfg.folders.len();
+        let n = self.profiles.cfg.folders.len();
         d.text(r(25, 82, 152, 54), "Мои папки", TITLE, p.text, LEFT);
         self.switch(
             d,
             r(w - 427, 88, 185, 42),
             Shuffle,
             "Перемешивать",
-            self.cfg.random,
+            self.profiles.cfg.random,
         );
         self.switch(
             d,
             r(w - 238, 88, 211, 42),
             Recursive,
             "Включать подпапки",
-            self.cfg.recursive,
+            self.profiles.cfg.recursive,
         );
         let y = 144;
         let h = bottom - y;
@@ -421,7 +495,11 @@ impl App {
             );
             d.text(
                 r(30, b + 37, w - 60, 26),
-                "Выберите локальную папку с фотографиями для экрана блокировки.",
+                if self.profiles.target == Target::Desktop {
+                    "Выберите локальную папку с фотографиями для рабочего стола."
+                } else {
+                    "Выберите локальную папку с фотографиями для экрана блокировки."
+                },
                 BODY,
                 p.dim,
                 CENTER,
@@ -506,7 +584,7 @@ impl App {
             if let Some(&file) = album
                 .files
                 .iter()
-                .find(|&&idx| !self.cfg.exclude.contains(&self.photos[idx].path))
+                .find(|&&idx| !self.profiles.cfg.exclude.contains(&self.photos[idx].path))
                 .or_else(|| album.files.first())
             {
                 match self
@@ -533,7 +611,7 @@ impl App {
             d.icon(x + 17, base + 10, Icon::Folder, p.warm);
             d.text(
                 r(x + 46, base + 6, cell_w - 95, 27),
-                &name(&self.cfg.folders[i]),
+                &name(&self.profiles.cfg.folders[i]),
                 NAME,
                 p.text,
                 LEFT,
@@ -572,9 +650,9 @@ impl App {
             Kind::Screen {
                 w: sw,
                 h: sh,
-                mode: self.cfg.mode,
-                dark: self.cfg.dark,
-                blur: self.cfg.blur,
+                mode: self.profiles.cfg.mode,
+                dark: self.profiles.cfg.dark,
+                blur: self.profiles.cfg.blur,
             },
         );
         let x = q.left + 17;
@@ -650,7 +728,7 @@ impl App {
             info += &format!(
                 "{:.2} МБ   ·   {}",
                 photo.size as f64 / 1048576.,
-                MODES[self.cfg.mode]
+                MODES[self.profiles.cfg.mode]
             );
             d.text(r(x, y + 29, q.w() - 140, 24), &info, SMALL, p.dim, LEFT);
         }
@@ -674,7 +752,7 @@ impl App {
     }
     fn album(&mut self, d: &Canvas, w: i32, bottom: i32, f: usize) {
         let p = d.p;
-        let path = &self.cfg.folders[f];
+        let path = &self.profiles.cfg.folders[f];
         let title = name(path);
         let detail = path.to_string_lossy().to_string();
         self.button(
@@ -767,7 +845,7 @@ impl App {
             let sel = j == self.gallery.selected;
             self.buttons.push((row, Row(j)));
             self.buttons.push((r(22, top, 37, row_h - 3), Toggle(j)));
-            let on = !self.cfg.exclude.contains(&file.path);
+            let on = !self.profiles.cfg.exclude.contains(&file.path);
             let over = self.hover == Some(Row(j)) || self.hover == Some(Toggle(j));
             if sel {
                 d.box_(row, 7, p.select);

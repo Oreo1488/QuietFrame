@@ -2,6 +2,8 @@
 #[cfg(windows)]
 mod ui;
 #[cfg(windows)]
+mod wallpaper;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
 mod worker;

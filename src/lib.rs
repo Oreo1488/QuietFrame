@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod desktop;
 pub mod gallery;
 pub mod timing;
 use anyhow::{ensure, Result};
@@ -91,6 +92,10 @@ pub fn scan(cfg: &Settings) -> Vec<Photo> {
 fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     let mut photos = vec![];
     let mut known = HashSet::new();
+    // Do not re-import generated desktop or lock frames when a parent of
+    // LocalAppData is among the user's albums.
+    #[cfg(windows)]
+    let cache = std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("QuietFrame"));
     for (group, root) in cfg.folders.iter().enumerate() {
         if !active() {
             return None;
@@ -120,6 +125,18 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                     continue;
                 }
                 if !md.is_file() {
+                    continue;
+                }
+                #[cfg(windows)]
+                if cache.as_ref().is_some_and(|dir| {
+                    path.parent().is_some_and(|parent| {
+                        parent.as_os_str().eq_ignore_ascii_case(dir.as_os_str())
+                    })
+                }) && path.file_name().is_some_and(|n| {
+                    let name = n.to_string_lossy().to_ascii_lowercase();
+                    matches!(name.as_str(), "desktop-a.jpg" | "desktop-b.jpg")
+                        || name.starts_with("frame-") && name.ends_with(".jpg")
+                }) {
                     continue;
                 }
                 let ext = path

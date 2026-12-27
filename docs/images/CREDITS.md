@@ -1,8 +1,8 @@
 # Фотографии в примерах · Sample photography
 
-Иллюстрации созданы рендерером QuietFrame 0.7 на демонстрационной коллекции. Снимки из примеров не входят в сборку приложения. Для фотографий действует [лицензия Unsplash](https://unsplash.com/license).
+Иллюстрации созданы рендерером QuietFrame 0.8 на демонстрационной коллекции. Снимки из примеров не входят в сборку приложения. Для фотографий действует [лицензия Unsplash](https://unsplash.com/license).
 
-These views were rendered using QuietFrame 0.7 and a sample library. The photographs remain subject to the [Unsplash License](https://unsplash.com/license) and are not bundled with the app.
+These views were rendered using QuietFrame 0.8 and a sample library. The photographs remain subject to the [Unsplash License](https://unsplash.com/license) and are not bundled with the app.
 
 | Демо · Sample | Источник · Source |
 | --- | --- |

@@ -1,4 +1,6 @@
 /target/
+/linux/target/
+/linux/dist/
 /dist/
 /release/
 /SHA256.txt
@@ -16,6 +18,11 @@ Thumbs.db
 config.json
 settings.json
 cursor.json
+desktop.json
+desktop-cursor.json
+desktop-a.jpg
+desktop-b.jpg
+desktop.tmp
 journal.txt
 previous.txt
 frame-*.jpg

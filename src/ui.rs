@@ -3,11 +3,15 @@ mod media;
 mod tray;
 mod view;
 
-use crate::win::*;
+use crate::{
+    wallpaper::{self, Wallpaper},
+    win::*,
+};
 use anyhow::{ensure, Result};
 use draw::*;
 use media::Media;
 use quietframe::catalog::Scanner;
+use quietframe::desktop::{DesktopSettings, Profiles, Target};
 use quietframe::{
     gallery::Gallery,
     timing::{Supply, MAX_SECONDS, MIN_SECONDS, PRESETS},
@@ -57,12 +61,14 @@ enum Tab {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
-    Arm,
+    Arm(Target),
+    Select(Target),
+    NextPhoto,
     Theme,
     Add,
     Remove,
     Refresh,
-    Lock,
+    Personalize,
     Shuffle,
     Recursive,
     Home,
@@ -87,7 +93,8 @@ enum Action {
     Clear,
 }
 struct App {
-    cfg: Settings,
+    profiles: Profiles,
+    wallpaper: Wallpaper,
     photos: Vec<Photo>,
     gallery: Gallery,
     tab: Option<Tab>,
@@ -148,10 +155,75 @@ fn title_bar(hwnd: HWND, beige: bool) {
 impl App {
     fn rescan(&mut self) {
         self.photos.clear();
-        self.gallery.reload(&self.cfg, &[]);
+        self.gallery.reload(&self.profiles.cfg, &[]);
         self.media.clear();
         self.scanning = true;
-        self.scanner.start(&self.cfg);
+        self.scanner.start(&self.profiles.cfg);
+    }
+    fn select(&mut self, target: Target) -> Result<()> {
+        if self.profiles.target != target {
+            if self.profiles.needs_copy() {
+                save("desktop.json", &self.profiles.desktop())?;
+            }
+            self.profiles.select(target);
+            self.gallery = Gallery::default();
+            self.edit = None;
+            self.rescan();
+        }
+        Ok(())
+    }
+    fn publish_settings(&mut self, theme: bool) -> Result<()> {
+        if theme || self.profiles.target == Target::Lock {
+            save("config.json", self.profiles.settings(Target::Lock))?;
+        } else {
+            save("desktop.json", &self.profiles.desktop())?;
+            if self.profiles.enabled {
+                self.wallpaper.configure(Some(&self.profiles.cfg));
+            }
+        }
+        Ok(())
+    }
+    fn toggle_desktop(&mut self, h: HWND) -> Result<()> {
+        let enable = !self.profiles.enabled;
+        if enable {
+            ensure!(
+                self.profiles.target == Target::Desktop && !self.scanning,
+                "Дождитесь окончания поиска фотографий."
+            );
+            ensure!(
+                self.gallery.albums.iter().any(|a| a.included > 0),
+                "Выберите хотя бы одно фото для рабочего стола."
+            );
+            let prompt = concat!(
+                "Включить слайд-шоу на рабочем столе?\n\n",
+                "QuietFrame заменит текущий фон на всех мониторах. ",
+                "После отключения останется последний кадр.\n\n",
+                "Показ работает, пока приложение открыто или свёрнуто в трей. ",
+                "Для запуска при входе включите эту опцию в меню значка."
+            );
+            if unsafe {
+                MessageBoxW(
+                    h,
+                    wide(prompt).as_ptr(),
+                    wide("QuietFrame • Рабочий стол").as_ptr(),
+                    MB_YESNO | MB_ICONINFORMATION,
+                )
+            } != IDYES
+            {
+                return Ok(());
+            }
+        }
+        let mut cfg = self.profiles.desktop();
+        cfg.enabled = enable;
+        save("desktop.json", &cfg)?;
+        self.profiles.enabled = enable;
+        self.wallpaper.configure(enable.then_some(&cfg.photos));
+        log(if enable {
+            "Рабочий стол • показ включён"
+        } else {
+            "Рабочий стол • показ отключён"
+        });
+        Ok(())
     }
     fn check_schedule(&mut self, h: HWND, first_paint: Option<u64>) {
         let (tx, rx) = channel();
@@ -181,6 +253,7 @@ impl App {
         });
     }
     fn receive(&mut self) {
+        self.wallpaper.receive();
         if let Some(state) = self.status.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.schedule = state;
             self.status = None;
@@ -207,9 +280,9 @@ impl App {
     }
     fn toggle(&mut self, j: usize) {
         if let Some(&i) = self.gallery.files().get(j) {
-            let on = self.cfg.exclude.contains(&self.photos[i].path);
+            let on = self.profiles.cfg.exclude.contains(&self.photos[i].path);
             self.gallery
-                .set_included(i, &self.photos, &mut self.cfg, on);
+                .set_included(i, &self.photos, &mut self.profiles.cfg, on);
         }
     }
     fn action(&mut self, h: HWND, a: Action) -> Result<()> {
@@ -228,9 +301,16 @@ impl App {
                 | SetInterval(..)
                 | Economy
         );
-        let old = changes_config.then(|| self.cfg.clone());
+        let old = changes_config.then(|| self.profiles.cfg.clone());
         match a {
-            Arm => {
+            Select(target) => self.select(target)?,
+            NextPhoto => {
+                if self.profiles.enabled {
+                    self.wallpaper.next();
+                }
+            }
+            Arm(Target::Desktop) => self.toggle_desktop(h)?,
+            Arm(Target::Lock) => {
                 if self.schedule == Schedule::Failed {
                     self.check_schedule(h, None);
                     return Ok(());
@@ -239,7 +319,10 @@ impl App {
                     return Ok(());
                 };
                 if !armed {
-                    ensure!(!self.scanning, "Дождитесь окончания поиска фотографий.");
+                    ensure!(
+                        self.profiles.target == Target::Lock && !self.scanning,
+                        "Дождитесь окончания поиска фотографий."
+                    );
                     ensure!(
                         self.gallery.albums.iter().any(|g| g.included > 0),
                         "Выберите хотя бы одно фото для показа."
@@ -250,7 +333,7 @@ impl App {
                     if yes != IDYES {
                         return Ok(());
                     }
-                    save("config.json", &self.cfg)?;
+                    save("config.json", &self.profiles.cfg)?;
                 }
                 register(!armed)?;
                 self.schedule = if armed {
@@ -260,17 +343,17 @@ impl App {
                 };
             }
             Theme => {
-                self.cfg.beige = !self.cfg.beige;
-                title_bar(h, self.cfg.beige);
+                self.profiles.theme(!self.profiles.cfg.beige);
+                title_bar(h, self.profiles.cfg.beige);
             }
             Add => {
                 if let Some(path) = pick(h)? {
-                    if let Some(i) = self.cfg.folders.iter().position(|p| p == &path) {
+                    if let Some(i) = self.profiles.cfg.folders.iter().position(|p| p == &path) {
                         self.gallery.open(Some(i));
                     } else {
-                        self.cfg.folders.push(path);
+                        self.profiles.cfg.folders.push(path);
                         self.rescan();
-                        self.gallery.open(Some(self.cfg.folders.len() - 1));
+                        self.gallery.open(Some(self.profiles.cfg.folders.len() - 1));
                     }
                     self.tab = None;
                     unsafe {
@@ -282,7 +365,7 @@ impl App {
                 if let Some(f) = self.gallery.folder {
                     let prompt = format!(
                         "Убрать папку «{}» из показа?\n\nФайлы останутся на диске.",
-                        name(&self.cfg.folders[f])
+                        name(&self.profiles.cfg.folders[f])
                     );
                     if unsafe {
                         MessageBoxW(
@@ -293,23 +376,37 @@ impl App {
                         )
                     } == IDYES
                     {
-                        let dir = self.cfg.folders.remove(f);
-                        self.cfg.exclude.retain(|p| {
+                        let dir = self.profiles.cfg.folders.remove(f);
+                        self.profiles.cfg.exclude.retain(|p| {
                             !p.starts_with(&dir)
-                                || self.cfg.folders.iter().any(|root| p.starts_with(root))
+                                || self
+                                    .profiles
+                                    .cfg
+                                    .folders
+                                    .iter()
+                                    .any(|root| p.starts_with(root))
                         });
                         self.gallery.open(None);
                         self.rescan();
                     }
                 }
             }
-            Refresh => self.rescan(),
-            Lock => open("ms-settings:lockscreen"),
+            Refresh => {
+                self.rescan();
+                if self.profiles.target == Target::Desktop && self.profiles.enabled {
+                    self.wallpaper.configure(Some(&self.profiles.cfg));
+                }
+            }
+            Personalize => open(if self.profiles.target == Target::Desktop {
+                "ms-settings:personalization-background"
+            } else {
+                "ms-settings:lockscreen"
+            }),
             Recursive => {
-                self.cfg.recursive = !self.cfg.recursive;
+                self.profiles.cfg.recursive = !self.profiles.cfg.recursive;
                 self.rescan();
             }
-            Shuffle => self.cfg.random = !self.cfg.random,
+            Shuffle => self.profiles.cfg.random = !self.profiles.cfg.random,
             Folder(i) => self.gallery.open(Some(i)),
             Home => {
                 if let Some(f) = self.gallery.folder {
@@ -329,7 +426,7 @@ impl App {
                     let on = self.gallery.albums[f].included < self.gallery.files().len();
                     for idx in self.gallery.files().to_vec() {
                         self.gallery
-                            .set_included(idx, &self.photos, &mut self.cfg, on);
+                            .set_included(idx, &self.photos, &mut self.profiles.cfg, on);
                     }
                 }
             }
@@ -361,13 +458,13 @@ impl App {
                     KillTimer(h, 1);
                 }
             }
-            Mode(m) => self.cfg.mode = m,
-            Dark => self.cfg.dark = (self.cfg.dark.min(80) + 10) % 90,
+            Mode(m) => self.profiles.cfg.mode = m,
+            Dark => self.profiles.cfg.dark = (self.profiles.cfg.dark.min(80) + 10) % 90,
             Blur => {
-                self.cfg.blur = if self.cfg.blur >= 18 {
+                self.profiles.cfg.blur = if self.profiles.cfg.blur >= 18 {
                     3
                 } else {
-                    self.cfg.blur + 3
+                    self.profiles.cfg.blur + 3
                 }
             }
             EditInterval(source) => self.edit = Some((source, String::new())),
@@ -376,18 +473,19 @@ impl App {
                     (MIN_SECONDS..=MAX_SECONDS).contains(&seconds),
                     "Введите интервал от 5 до 3600 секунд."
                 );
-                self.cfg.set_interval(source, seconds);
+                self.profiles.cfg.set_interval(source, seconds);
                 self.edit = None;
             }
-            Economy => self.cfg.save_power = !self.cfg.save_power,
+            Economy => self.profiles.cfg.save_power = !self.profiles.cfg.save_power,
             Journal => open(&data("journal.txt").to_string_lossy()),
             Clear => fs::write(data("journal.txt"), "")?,
         }
         if let Some(old) = old {
-            if old != self.cfg {
-                if let Err(e) = save("config.json", &self.cfg) {
-                    self.cfg = old;
-                    title_bar(h, self.cfg.beige);
+            if old != self.profiles.cfg {
+                if let Err(e) = self.publish_settings(a == Theme) {
+                    self.profiles.theme(old.beige);
+                    self.profiles.cfg = old;
+                    title_bar(h, self.profiles.cfg.beige);
                     self.gallery.open(None);
                     self.rescan();
                     return Err(e);
@@ -425,6 +523,7 @@ impl App {
             VK_ESCAPE if self.tab.is_some() => Some(Close),
             VK_ESCAPE | VK_BACK if self.gallery.folder.is_some() => Some(Home),
             VK_F5 if !self.gallery.expanded => Some(Refresh),
+            VK_F6 if self.profiles.enabled => Some(NextPhoto),
             VK_RETURN => Some(Zoom),
             VK_SPACE => Some(Toggle(self.gallery.selected)),
             VK_LEFT | VK_UP => Some(Move(-1)),
@@ -437,10 +536,12 @@ impl App {
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    wallpaper::notify(m, w, l);
     if m == WM_DESTROY {
         UI.with(|v| {
             if let Ok(mut ui) = v.try_borrow_mut() {
                 if let Some(app) = ui.as_mut() {
+                    app.wallpaper.disconnect();
                     app.tray.remove()
                 }
             }
@@ -456,14 +557,20 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
         let result = UI.with(|v| {
             let ui = v.try_borrow().ok()?;
             let app = ui.as_ref()?;
-            Some((app.tray.event(w, l)?, app.schedule, app.deferred))
+            Some((
+                app.tray.event(w, l)?,
+                app.schedule,
+                app.profiles.target,
+                app.profiles.enabled,
+                app.deferred || app.scanning,
+            ))
         });
         match result {
             Some((tray::Event::Open, ..)) => {
                 PostMessageW(h, tray::RESTORE, 0, 0);
             }
-            Some((tray::Event::Menu(x, y), status, deferred)) => {
-                tray::menu(h, x, y, status, deferred)
+            Some((tray::Event::Menu(x, y), status, target, enabled, deferred)) => {
+                tray::menu(h, x, y, status, target, enabled, deferred)
             }
             None => {}
         }
@@ -499,6 +606,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             | WM_KEYDOWN
             | WM_TIMER
             | WM_DISPLAYCHANGE
+            | wallpaper::STATUS
             | media::READY
     ) {
         return DefWindowProcW(h, m, w, l);
@@ -537,7 +645,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 ShowWindow(h, SW_HIDE);
                 return 0;
             }
-            WM_COMMAND if w == tray::TOGGLE && l == 0 => action = Some(Action::Arm),
+            WM_COMMAND if w == tray::TOGGLE && l == 0 => action = Some(Action::Arm(Target::Lock)),
+            WM_COMMAND if w == tray::DESKTOP && l == 0 => {
+                action = Some(Action::Arm(Target::Desktop))
+            }
+            WM_COMMAND if w == tray::NEXT && l == 0 => action = Some(Action::NextPhoto),
             WM_COMMAND if w == tray::LOGIN && l == 0 => {
                 if let Err(e) = toggle_tray_at_login() {
                     alert(
@@ -548,8 +660,27 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 app.receive();
             }
             tray::RESTORE | WM_COMMAND => {
-                if m == WM_COMMAND && (l != 0 || !matches!(w, tray::OPEN | tray::INTERVAL)) {
+                if m == WM_COMMAND
+                    && (l != 0
+                        || !matches!(
+                            w,
+                            tray::OPEN | tray::INTERVAL | tray::SHOW_LOCK | tray::SHOW_DESKTOP
+                        ))
+                {
                     return DefWindowProcW(h, m, w, l);
+                }
+                if matches!(w, tray::SHOW_LOCK | tray::SHOW_DESKTOP) {
+                    let target = if w == tray::SHOW_LOCK {
+                        Target::Lock
+                    } else {
+                        Target::Desktop
+                    };
+                    app.tab = None;
+                    app.gallery.expanded = false;
+                    KillTimer(h, 1);
+                    if let Err(e) = app.select(target) {
+                        alert(h, &format!("{e:#}"))
+                    }
                 }
                 if w == tray::INTERVAL {
                     app.tab = Some(Tab::Power);
@@ -568,11 +699,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 SetForegroundWindow(h);
                 if app.deferred {
                     app.deferred = false;
-                    app.scanner.start(&app.cfg);
+                    app.scanner.start(&app.profiles.cfg);
                 }
                 app.receive();
             }
-            READY => app.receive(),
+            READY | wallpaper::STATUS => app.receive(),
             WM_GETMINMAXINFO => {
                 let info = &mut *(l as *mut MINMAXINFO);
                 info.ptMinTrackSize = POINT {
@@ -591,7 +722,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     let bmp = CreateCompatibleBitmap(dc, bounds.right, bounds.bottom);
                     let old = SelectObject(mem, bmp);
                     let fonts = app.fonts.clone();
-                    let view = Canvas::new(mem, &fonts, scale, palette(app.cfg.beige));
+                    let view = Canvas::new(mem, &fonts, scale, palette(app.profiles.cfg.beige));
                     app.paint(&view, logical(bounds.right), logical(bounds.bottom));
                     drop(view);
                     BitBlt(dc, 0, 0, bounds.right, bounds.bottom, mem, 0, 0, SRCCOPY);
@@ -685,6 +816,17 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         let _session = Session::init()?;
         let scale = GetDpiForSystem() as f32 / 96.;
         let cfg = settings()?;
+        let desktop = if data("desktop.json").try_exists()? {
+            Some(serde_json::from_slice::<DesktopSettings>(&fs::read(
+                data("desktop.json"),
+            )?)?)
+        } else {
+            None
+        };
+        let mut profiles = Profiles::new(cfg, desktop);
+        if profiles.enabled {
+            profiles.select(Target::Desktop);
+        }
         let icon = LoadIconW(instance, 1usize as *const u16);
         let wc = WNDCLASSW {
             lpfnWndProc: Some(proc),
@@ -707,12 +849,19 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             GetSystemMetrics(SM_CYSCREEN),
         );
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
+        // Fit all controls even on a small laptop at a large text scale.
+        let mut border = r(0, 0, 0, 0);
+        AdjustWindowRectEx(&mut border, WS_OVERLAPPEDWINDOW, 0, 0);
+        let scale = scale
+            .min((area.w() - border.w()) as f32 / 805.)
+            .min((area.h() - border.h()) as f32 / 515.)
+            .max(0.75);
         let width = ((1148. * scale) as i32).min(area.w());
         let height = ((762. * scale) as i32).min(area.h());
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Слайд-шоу экрана блокировки     0.7").as_ptr(),
+            wide("QuietFrame   •   Рабочий стол и экран блокировки     0.8").as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,
             (area.bottom + area.top - height) / 2,
@@ -724,12 +873,13 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             null(),
         );
         ensure!(!h.is_null(), "Не удалось открыть окно");
-        title_bar(h, cfg.beige);
+        title_bar(h, profiles.cfg.beige);
         let handle = h as usize;
         let mut gallery = Gallery::default();
-        gallery.reload(&cfg, &[]);
+        gallery.reload(&profiles.cfg, &[]);
         let app = App {
-            cfg,
+            profiles,
+            wallpaper: Wallpaper::new(h),
             photos: vec![],
             gallery,
             tab: None,
@@ -765,8 +915,11 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             let mut ui = v.borrow_mut();
             let app = ui.as_mut().unwrap();
             app.check_schedule(h, first_paint);
+            if app.profiles.enabled {
+                app.wallpaper.configure(Some(&app.profiles.cfg));
+            }
             if !app.deferred {
-                app.scanner.start(&app.cfg);
+                app.scanner.start(&app.profiles.cfg);
             }
         });
         PostMessageW(h, INSTALL, 0, 0);

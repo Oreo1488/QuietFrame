@@ -2,7 +2,7 @@
   <img src="docs/images/quietframe.svg" alt="" width="76">
 </p>
 <h1 align="center">QuietFrame</h1>
-<p align="center"><b>A local photo slideshow for the Windows 11 lock screen</b></p>
+<p align="center"><b>Local photo slideshows for the Windows 11 desktop and lock screen</b></p>
 
 <p align="center">
   <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=176856&amp;label=QuietFrame"></a>
@@ -19,7 +19,7 @@
   <a href="README.md">Русский</a>
 </p>
 
-Press <kbd>Win</kbd> + <kbd>L</kbd> to see photos from your folders, one image at a time. QuietFrame processes images locally and stops the slideshow when you unlock Windows. **The app interface is in Russian.** The English guide includes the exact labels to click.
+Choose photos for the desktop and lock screen independently. Enable either slideshow or both. Desktop playback pauses on <kbd>Win</kbd> + <kbd>L</kbd> and resumes on unlock. QuietFrame processes images locally. **The app interface is in Russian.** The English guide includes the exact labels to click.
 
 [![Dark theme with a list of selected photos and a preview](docs/images/preview.jpg)](docs/images/preview.jpg)
 
@@ -30,23 +30,23 @@ Press <kbd>Win</kbd> + <kbd>L</kbd> to see photos from your folders, one image a
 ## Getting started
 
 1. Get **QuietFrame-win64.zip** from the [latest release](https://github.com/Oreo1488/QuietFrame/releases/latest). Extract the archive to a permanent local folder and run `QuietFrame.exe`. Rust is only needed to build from source.
-2. Choose **Добавить папку** (Add folder) and select photos. Uncheck any images you want to skip.
-3. Click **Экран блокировки** (Lock screen). In Windows Settings, set your lock screen background to **Picture**.
-4. Click **Включить** (Enable) in QuietFrame and confirm the per-user Task Scheduler entry. Lock your PC for 20–30 seconds to test.
+2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Click **Добавить папку** (Add folder) and check the photos to include. On first use the desktop copies the lock selection once. The two profiles then keep separate folders, selections, framing and timers.
+3. For the desktop, click **Включить** (Enable). Use **Следующее фото** or <kbd>F6</kbd> to skip a frame. Leave the app running in the tray.
+4. For the lock screen choose **Блокировка → Фон Windows** and set the background to **Picture**. Click **Включить** in QuietFrame and confirm the scheduled task. Press <kbd>Win</kbd> + <kbd>L</kbd> to test.
 
 > [!IMPORTANT]
-> Anyone near your computer can see these photos before sign-in. The last image remains the background after you disable the slideshow until you change it in Windows Settings.
+> Anyone near the computer can see your lock screen photos before sign-in. Disabling either mode leaves its last image in place until you change it in Windows Settings.
 
 ## Features
 
 - **Selection.** Add local JPG, PNG, BMP and WebP files by folder. Include subfolders, shuffle photos and resume the queue across lock sessions.
 - **Framing.** Preview smart framing, fill, fit or a blurred background using the aspect ratio of the primary screen.
 - **Timing.** Start at 5 seconds, then choose 5–3600 seconds independently for AC and battery. An optional single-frame mode saves power at 15% charge or below.
-- **Tray.** Closing the window hides it. Left-click the icon to reopen it or right-click for controls. Starting the tray icon at sign-in is optional. The scheduled slideshow works independently.
+- **Tray.** Closing the window hides it. Left-click the icon to reopen it or right-click for controls. To start desktop playback after reboot, tick **Запускать в трее при входе в Windows**. The scheduled lock slideshow runs independently.
 
 ## Windows behavior
 
-Designed for Windows 11 x64, including Home. The session must be locked. The slideshow can resume after sleep if Windows stays locked. It does not run before the first sign-in or on an unlocked wake screen. Windows controls transitions and may delay visible updates.
+Designed for Windows 11 x64, including Home. All monitors share one image framed for the primary screen. Playback pauses on display-off and resumes according to session state after wake. Both modes require a signed-in user. Windows controls transitions and may delay visible updates.
 
 Releases are unsigned. See the [user guide](docs/GUIDE.en.md) for checksum verification, upgrades, troubleshooting and removal.
 

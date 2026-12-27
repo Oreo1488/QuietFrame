@@ -11,6 +11,7 @@ Issues and pull requests are welcome in Russian or English. Use sample images an
 | `src/main.rs` | Normal launch, `--tray` and the scheduled `--locked` worker |
 | `src/ui.rs`, `src/ui/` | Win32 events, drawing, preview decoding and tray controls |
 | `src/lib.rs` | Folder scan, image framing, playback queue and Task Scheduler XML |
+| `src/desktop.rs`, `src/wallpaper.rs` | Independent profiles, desktop events and Windows wallpaper updates |
 | `src/catalog.rs`, `src/gallery.rs` | Cancellable scans, album selection and navigation |
 | `src/timing.rs` | Intervals, migration, battery policy and stop conditions |
 | `src/win.rs`, `src/worker.rs` | Local storage, scheduled task, session state and Windows lock screen API |
@@ -28,6 +29,8 @@ cargo build --release --locked
 ```
 
 Portable library tests also run with `cargo test --lib --locked` on Linux. Windows-specific behavior needs a Windows session. For UI changes, check both themes, display scaling and the tray. For slideshow changes, use a disposable photo folder with at least three different images. Check Win + L, sleep and wake with the session locked, and unlock. Verify that the worker stops after unlock. Disable the task and optional tray startup before removing a test build.
+
+The ignored `desktop_windows` test temporarily changes wallpaper in a disposable session. Hosted Windows CI runs it against the release build and restores the original wallpaper. It sends simulated notifications only to the test window. If the session has no active desktop, the log reports an idle-only check.
 
 ## Releases
 

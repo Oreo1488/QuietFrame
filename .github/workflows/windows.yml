@@ -35,6 +35,14 @@ jobs:
         run: cargo +1.88.0 test --locked
       - name: Build Windows application
         run: cargo +1.88.0 build --locked --release
+      - name: Exercise the desktop slideshow on the disposable Windows runner
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          QUIETFRAME_TEST_DESKTOP: isolated
+        run: |
+          $env:QUIETFRAME_TEST_EXE = (Resolve-Path target/release/quietframe.exe).Path
+          cargo +1.88.0 test --locked --test desktop_windows -- --ignored --nocapture
       - name: Package and verify files
         shell: pwsh
         run: |
@@ -80,5 +88,9 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "QuietFrame $GITHUB_REF_NAME" --generate-notes \
-            --notes "Windows 11 x64 · [ZIP](https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/QuietFrame-win64.zip) · [Руководство](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.ru.md) · [English](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.en.md) · [MIT](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/LICENSE) · [Third-party notices](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/THIRD-PARTY-NOTICES.txt)" \
+            --notes "Слайд-шоу для рабочего стола и экрана блокировки Windows 11. У каждого режима своя подборка и интервалы. Откройте «Рабочий стол» и нажмите «Включить». Для запуска при входе отметьте соответствующий пункт в трее. F6 переключает обои в открытом окне. После отключения останется последний кадр.
+
+          Independent Windows desktop and lock screen slideshows with separate photo selections, timers and tray controls.
+
+          Windows 11 x64 · [ZIP](https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/QuietFrame-win64.zip) · [Руководство](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.ru.md) · [English](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/GUIDE.en.md) · [MIT](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/LICENSE) · [Third-party notices](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/THIRD-PARTY-NOTICES.txt)" \
             QuietFrame-win64.zip QuietFrame.exe SHA256SUMS.txt
