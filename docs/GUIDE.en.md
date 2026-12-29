@@ -1,4 +1,4 @@
-# QuietFrame 1.0.0-beta.1+fix.3 for Windows 11 x64
+# QuietFrame 1.0.0-beta.1+fix.4 for Windows 11 x64
 
 ## Install or upgrade
 
@@ -6,7 +6,7 @@ Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFra
 
 Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 
-To upgrade from 0.8.0, the original beta, Fix 1 or Fix 2, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
+To upgrade from 0.8.0, the original beta or Fix 1–3, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
 
 ## Photos and preview
 
@@ -26,9 +26,11 @@ The first wallpaper appears without an effect. With at least two photos enabled,
 
 Windows animation effects must be enabled and the app’s reduced motion option must be off. On a single monitor QuietFrame uses the Windows desktop slideshow. Windows controls the dissolve. Blur adds a softened blend of the current and incoming photos as an intermediate wallpaper. QuietFrame replaces the Windows background collection and temporarily sets the shell interval to one day with shuffle off, so that only the app advances the queue. A pause or normal exit pins the last sharp photo and restores the previous timer and shuffle settings. After a crash, restart QuietFrame and disable playback or choose Picture in Windows background settings. With multiple monitors or an unavailable slideshow service, QuietFrame sets the wallpaper directly. Transitions may appear abrupt.
 
+Automatic playback, F6, tray controls and the diagnostic share one transition path. If Windows returns 0x80004001 while advancing, QuietFrame prepares the slideshow before every change and uses SetWallpaper for the remaining steps. The log shows совместимость until the next launch. Running the diagnostic is optional.
+
 ## Check both effects and copy the log
 
-1. Enable the desktop slideshow with at least two different pictures. Wait for the first photo and minimize other windows.
+1. Enable the desktop slideshow with at least two different pictures. Select an effect and a 5-second interval. Minimize all windows and watch two automatic changes after the first photo appears.
 2. Open Журнал or the tray menu and choose Тест переходов. The app hides its window, advances the queue to try both effects, and reopens the log. The selected effect and interval are preserved.
 3. During this test only, the app compares colors at 12 exposed desktop points. It logs counts without storing images or color values. Similar pictures or overlapping windows can make this check inconclusive. A check mark after AdvanceSlideshow confirms the monitor’s selected file. SetWallpaper and SPI indicate direct changes.
 4. Use Копировать файл or Ctrl+C in Журнал, or Копировать файл журнала in the tray. Paste journal.txt with Ctrl+V in Explorer or an app that accepts files. The clipboard points to the current log, which may keep growing. Check for sensitive paths before sharing.

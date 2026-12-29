@@ -249,6 +249,31 @@ fn tray_desktop_slideshow() {
         assert!(run.log().contains("Тест • Размытие •"));
         assert_eq!(look, fs::read(state.join("appearance.json")).ok());
         assert!(run.frames() >= 7);
+        // Verify the saved effect on consecutive *automatic* changes. Do
+        // not send Next or reopen diagnostics to prime the second change.
+        let before = run.frames();
+        run.until(|r| r.frames() >= before + 2);
+        let tail = run.log();
+        let frames: Vec<_> = tail
+            .lines()
+            .filter(|line| line.contains("Рабочий стол • кадр "))
+            .skip(before)
+            .take(2)
+            .collect();
+        assert_eq!(frames.len(), 2);
+        assert!(
+            frames
+                .iter()
+                .all(|line| line.contains("5 с • Размытие") && line.contains(" → ")),
+            "{tail}"
+        );
+        if tail.contains("0x80004001") && tail.contains("AdvanceSlideshow:") {
+            assert!(
+                frames.iter().all(|line| line.contains("совместимость")),
+                "{tail}"
+            );
+        }
+        println!("Verified two consecutive automatic transitions after diagnostics.");
     }
     unsafe {
         use windows_sys::Win32::{

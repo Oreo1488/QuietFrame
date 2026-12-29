@@ -1,6 +1,15 @@
 //! Desktop wallpaper changes are submitted to Windows via its Shell API.
 mod native;
 mod probe;
+#[cfg(test)]
+mod tests;
+
+// Mock shell failures must never end up in a real user journal.
+#[cfg(test)]
+fn log(message: &str) {
+    eprintln!("{message}");
+}
+
 use crate::{win::*, worker};
 use anyhow::{ensure, Context, Result};
 use quietframe::transition::{midpoint, sample, Effect, SOFT};
@@ -291,17 +300,40 @@ fn spi(slot: usize) -> Result<()> {
     Ok(())
 }
 
-struct Engine {
-    desktop: Option<native::Desktop>,
-    retry: Instant,
+// A single backend decision covers the whole transition, including both
+// images of a blur. A diagnostic run never changes this decision.
+trait Shell {
+    fn new() -> Result<Self>
+    where
+        Self: Sized;
+    fn prepare(&mut self, count: usize, old: usize) -> Result<()>;
+    fn show(&mut self, target: usize) -> Result<&'static str>;
+    fn still(&self, slot: usize) -> Result<()>;
+    fn stop(&mut self);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Slideshow,
+    // SetSlideshow succeeded but AdvanceSlideshow is unavailable. Prime the
+    // slideshow with the current image, pin it, then submit the new file(s).
+    Prepared,
+    Direct,
+}
+
+struct Engine<D> {
+    desktop: Option<D>,
+    retry_setup: Instant,
+    advance_unsupported: bool,
     previous: Option<image::RgbImage>,
 }
 
-impl Engine {
+impl<D: Shell> Engine<D> {
     fn new() -> Self {
         Self {
             desktop: None,
-            retry: Instant::now(),
+            retry_setup: Instant::now(),
+            advance_unsupported: false,
             previous: None,
         }
     }
@@ -310,47 +342,51 @@ impl Engine {
             d.stop();
         }
     }
-    fn fallback(&mut self, err: anyhow::Error) {
-        log(&format!("Рабочий стол • резервный режим • {err:#}"));
-        self.stop();
-        self.retry = Instant::now() + RETRY;
+    fn prepare(&mut self, old: usize, effect: Effect) -> Result<()> {
+        let desktop = match &mut self.desktop {
+            Some(d) => d,
+            None => self.desktop.insert(D::new()?),
+        };
+        let count = if effect == Effect::Blur { 3 } else { 2 };
+        desktop.prepare(count, old)
     }
-    fn begin(&mut self, old: usize, effect: Effect, test: bool) -> bool {
+    fn begin(&mut self, old: usize, effect: Effect) -> Route {
         if effect == Effect::Cut {
             self.stop();
-            return false;
+            return Route::Direct;
         }
-        if test {
-            self.retry = Instant::now();
+        if Instant::now() < self.retry_setup {
+            return Route::Direct;
         }
-        if Instant::now() < self.retry {
-            return false;
+        if let Err(e) = self.prepare(old, effect) {
+            // Only a setup failure warrants skipping setup on the next tick.
+            // If just AdvanceSlideshow fails, setup still works.
+            log(&format!("Рабочий стол • резервный режим • {e:#}"));
+            self.stop();
+            self.retry_setup = Instant::now() + RETRY;
+            return Route::Direct;
         }
-        if self.desktop.is_none() {
-            match native::Desktop::new() {
-                Ok(d) => self.desktop = Some(d),
-                Err(e) => {
-                    self.fallback(e);
-                    return false;
-                }
-            }
-        }
-        let count = if effect == Effect::Blur { 3 } else { 2 };
-        match self.desktop.as_mut().unwrap().prepare(count, old) {
-            Ok(()) => true,
-            Err(e) => {
-                self.fallback(e);
-                false
-            }
+        if self.advance_unsupported {
+            self.stop();
+            Route::Prepared
+        } else {
+            Route::Slideshow
         }
     }
-    fn show(&mut self, slot: usize, native: &mut bool, effect: Effect) -> Result<&'static str> {
-        if *native {
-            match self.desktop.as_mut().unwrap().show(slot) {
+    fn show(&mut self, slot: usize, route: &mut Route, effect: Effect) -> Result<&'static str> {
+        if *route == Route::Slideshow {
+            let desktop = self.desktop.as_mut().context("Слайд-шоу не запущено")?;
+            match desktop.show(slot) {
                 Ok(method) => return Ok(method),
                 Err(e) => {
-                    self.fallback(e);
-                    *native = false;
+                    if e.downcast_ref::<windows::core::Error>()
+                        .is_some_and(|err| err.code() == windows::Win32::Foundation::E_NOTIMPL)
+                    {
+                        self.advance_unsupported = true;
+                    }
+                    log(&format!("Рабочий стол • режим совместимости • {e:#}"));
+                    desktop.stop();
+                    *route = Route::Prepared;
                 }
             }
         }
@@ -361,6 +397,8 @@ impl Engine {
                     Err(e) => {
                         log(&format!("Рабочий стол • {e:#}"));
                         self.desktop = None;
+                        self.advance_unsupported = false;
+                        *route = Route::Direct;
                     }
                 }
             }
@@ -440,7 +478,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let mut player = Player::default();
-    let mut engine = Engine::new();
+    let mut engine = Engine::<native::Desktop>::new();
     let mut trial = Trial::default();
     let mut wait = None;
     let mut pending = None;
@@ -599,7 +637,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
             }
             let testing = trial.effect.is_some() && selected != Effect::Cut;
             let observer = testing.then(probe::Probe::start);
-            let mut native = engine.begin(old, selected, testing);
+            let mut route = engine.begin(old, selected);
             if let Ok(event) = rx.try_recv() {
                 engine.stop();
                 pending = Some(event);
@@ -611,7 +649,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
             }
             let mut via = String::new();
             if selected == Effect::Blur {
-                let method = match engine.show(SOFT, &mut native, selected) {
+                let method = match engine.show(SOFT, &mut route, selected) {
                     Ok(method) => method,
                     Err(e) => {
                         engine.restore(old);
@@ -644,12 +682,15 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
                 }
                 return Ok(None);
             }
-            match engine.show(target, &mut native, selected) {
+            match engine.show(target, &mut route, selected) {
                 Ok(method) => via.push_str(method),
                 Err(e) => {
                     engine.restore(old);
                     return Err(e);
                 }
+            }
+            if route == Route::Prepared {
+                via.insert_str(0, "совместимость • ");
             }
             engine.previous = frame.sample;
             Ok(Some((via, observer)))

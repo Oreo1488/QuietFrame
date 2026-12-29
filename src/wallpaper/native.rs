@@ -1,6 +1,6 @@
 //! Windows' real slideshow, controlled by the same worker as the photo queue.
 //! No injected desktop windows or writes to Explorer's registry keys.
-use super::{data, log, spi, SLOTS};
+use super::{data, log, spi, Shell, SLOTS};
 use anyhow::{bail, ensure, Context, Result};
 use quietframe::transition::forward;
 use std::{
@@ -86,18 +86,6 @@ pub(super) struct Desktop {
 }
 
 impl Desktop {
-    pub fn new() -> Result<Self> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.context("COM")?;
-        let com = Com;
-        let api = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
-            .context("IDesktopWallpaper")?;
-        Ok(Self {
-            api,
-            session: None,
-            _com: com,
-        })
-    }
-
     fn current(&self, state: &Session) -> Result<Option<usize>> {
         // NULL returns S_FALSE during slideshows. Ask for this specific display.
         let raw = StringPtr(
@@ -113,7 +101,42 @@ impl Desktop {
         }))
     }
 
-    pub fn prepare(&mut self, count: usize, old: usize) -> Result<()> {
+    fn api_owns_album(&self) -> Option<bool> {
+        unsafe {
+            let items = self.api.GetSlideshow().ok()?;
+            let file = StringPtr(
+                items
+                    .GetItemAt(0)
+                    .ok()?
+                    .GetDisplayName(SIGDN_FILESYSPATH)
+                    .ok()?,
+            );
+            if file.0.is_null() {
+                return None;
+            }
+            let first = std::ffi::OsString::from_wide(file.0.as_wide());
+            Some(
+                SLOTS
+                    .iter()
+                    .any(|name| first.eq_ignore_ascii_case(data(name).as_os_str())),
+            )
+        }
+    }
+}
+impl Shell for Desktop {
+    fn new() -> Result<Self> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.context("COM")?;
+        let com = Com;
+        let api = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
+            .context("IDesktopWallpaper")?;
+        Ok(Self {
+            api,
+            session: None,
+            _com: com,
+        })
+    }
+
+    fn prepare(&mut self, count: usize, old: usize) -> Result<()> {
         ensure!(
             unsafe { GetSystemMetrics(SM_CMONITORS) } == 1,
             "Несколько дисплеев"
@@ -183,7 +206,7 @@ impl Desktop {
 
     // The visual effect isn't part of the API contract. Only report the
     // target as confirmed when the monitor actually returns our chosen file.
-    pub fn show(&mut self, target: usize) -> Result<&'static str> {
+    fn show(&mut self, target: usize) -> Result<&'static str> {
         let state = self.session.as_ref().context("Слайд-шоу не запущено")?;
         let start = Instant::now();
         let from = loop {
@@ -197,7 +220,10 @@ impl Desktop {
         };
         if let Some(next) = forward(from, target, state.count) {
             let dir = if next { DSD_FORWARD } else { DSD_BACKWARD };
-            unsafe { self.api.AdvanceSlideshow(state.monitor.as_pcwstr(), dir) }
+            // The backend is single-display only. Let the shell choose its
+            // scheduled monitor. Some builds reject an explicit ID with
+            // E_NOTIMPL. GetWallpaper still requires the real ID to verify.
+            unsafe { self.api.AdvanceSlideshow(PCWSTR::null(), dir) }
                 .context("AdvanceSlideshow")?;
             let start = Instant::now();
             while self.current(state)? != Some(target) {
@@ -219,7 +245,7 @@ impl Desktop {
         })
     }
 
-    pub fn still(&self, slot: usize) -> Result<()> {
+    fn still(&self, slot: usize) -> Result<()> {
         unsafe {
             self.api
                 .SetWallpaper(PCWSTR::null(), PCWSTR(path(slot).as_ptr()))
@@ -227,7 +253,7 @@ impl Desktop {
         .context("SetWallpaper")
     }
 
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         let Some(state) = self.session.take() else {
             return;
         };
@@ -252,27 +278,6 @@ impl Desktop {
             if let Err(err) = unsafe { self.api.SetSlideshowOptions(state.options, state.tick) } {
                 log(&format!("Рабочий стол • таймер Windows • {err}"));
             }
-        }
-    }
-    fn api_owns_album(&self) -> Option<bool> {
-        unsafe {
-            let items = self.api.GetSlideshow().ok()?;
-            let file = StringPtr(
-                items
-                    .GetItemAt(0)
-                    .ok()?
-                    .GetDisplayName(SIGDN_FILESYSPATH)
-                    .ok()?,
-            );
-            if file.0.is_null() {
-                return None;
-            }
-            let first = std::ffi::OsString::from_wide(file.0.as_wide());
-            Some(
-                SLOTS
-                    .iter()
-                    .any(|name| first.eq_ignore_ascii_case(data(name).as_os_str())),
-            )
         }
     }
 }
