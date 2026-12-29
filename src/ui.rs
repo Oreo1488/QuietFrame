@@ -208,6 +208,9 @@ impl App {
     fn motion(&self) -> bool {
         self.animations && !self.look.reduce
     }
+    fn sync_motion(&self) {
+        self.wallpaper.set_effect(self.look.effect, self.motion());
+    }
     fn all(&self) -> usize {
         self.profiles.cfg.folders.len() + 1
     }
@@ -450,6 +453,7 @@ impl App {
                 }
                 save("appearance.json", &next)?;
                 self.look = next;
+                self.sync_motion();
                 title_bar(h, self.colors());
             }
             Play => {
@@ -1031,6 +1035,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             WM_SETTINGCHANGE => {
                 app.light = light_system();
                 app.animations = animations_enabled();
+                app.sync_motion();
                 title_bar(h, app.colors());
             }
             WM_POWERBROADCAST => {
@@ -1225,7 +1230,8 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1").as_ptr(),
+            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.1")
+                .as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,
             (area.bottom + area.top - height) / 2,
@@ -1303,6 +1309,7 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         UI.with(|v| {
             let mut ui = v.borrow_mut();
             let app = ui.as_mut().unwrap();
+            app.sync_motion();
             app.check_schedule(h, first_paint);
             if app.profiles.enabled {
                 app.wallpaper.configure(Some(&app.profiles.cfg));

@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod desktop;
 pub mod gallery;
 pub mod timing;
+pub mod transition;
 use anyhow::{ensure, Result};
 use image::{
     imageops::{self, FilterType::*},

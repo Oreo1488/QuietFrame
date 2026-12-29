@@ -1,4 +1,4 @@
-# QuietFrame 1.0.0-beta.1 for Windows 11 x64
+# QuietFrame 1.0.0-beta.1+fix.1 for Windows 11 x64
 
 ## Install or upgrade
 
@@ -6,7 +6,7 @@ Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFra
 
 Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 
-To upgrade from 0.8.0, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
+To upgrade from 0.8.0 or the original beta, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
 
 ## Photos and preview
 
@@ -20,7 +20,11 @@ Switch between Сетка (grid) and Список (list). Click a photo to previ
 
 Click the current interval below the preview, initially 5 с. Select Сеть (AC) or Батарея (battery) and click a preset. Alternatively, enter 5 to 3600 whole seconds and press Применить (apply). Power saving pauses after one frame at 15% charge or less.
 
-Показ at the top right controls preview transitions, framing, dimming, background blur, shuffle and subfolders. Попробовать previews a transition. Windows controls transitions on system backgrounds. Оформление opens system, dark, beige and AMOLED themes, a hue slider, suggested colors and a reduced motion option. Press Применить to save or Отмена to cancel.
+Показ at the top right controls desktop and preview transitions, framing, dimming, background blur, shuffle and subfolders. Попробовать previews a transition. Windows controls lock screen transitions. Оформление opens system, dark, beige and AMOLED themes, a hue slider, suggested colors and a reduced motion option. Press Применить to save or Отмена to cancel.
+
+The first wallpaper appears without an effect. With at least two photos enabled, select Размытие (blur), Плавно (crossfade) or Сразу (instant). Press Готово and use F6 in the main window or Next from the tray. The effect also applies to automatic desktop changes. Попробовать affects only the preview.
+
+Windows animation effects must be enabled and the app’s reduced motion option must be off. If the Explorer wallpaper surface is unavailable, the slideshow continues without animation. The log records the fallback and the app will retry after a minute.
 
 ## Enable a slideshow
 

@@ -7,13 +7,16 @@ fn main() {
     }
     let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=app.ico");
+    println!("cargo:rerun-if-changed=app.manifest");
+    fs::copy("app.manifest", dir.join("app.manifest")).unwrap();
     fs::copy("app.ico", dir.join("app.ico")).unwrap();
     fs::write(
         dir.join("app.rc"),
         r#"1 ICON "app.ico"
+1 24 "app.manifest"
 1 VERSIONINFO
-FILEVERSION 1,0,0,1
-PRODUCTVERSION 1,0,0,1
+FILEVERSION 1,0,0,2
+PRODUCTVERSION 1,0,0,2
 FILEFLAGS 2
 FILEOS 0x40004
 FILETYPE 1
@@ -24,8 +27,8 @@ BEGIN
   BEGIN
    VALUE "ProductName", "QuietFrame"
    VALUE "FileDescription", "QuietFrame"
-   VALUE "FileVersion", "1.0.0-beta.1"
-   VALUE "ProductVersion", "1.0.0-beta.1"
+   VALUE "FileVersion", "1.0.0-beta.1+fix.1"
+   VALUE "ProductVersion", "1.0.0-beta.1+fix.1"
    VALUE "OriginalFilename", "QuietFrame.exe"
   END
  END
@@ -59,6 +62,7 @@ END
     };
     let out = if msvc { "app.res" } else { "app.o" };
     if msvc {
+        println!("cargo:rustc-link-arg-bin=quietframe=/MANIFEST:NO");
         cmd.args(["/nologo", "/fo", "app.res", "app.rc"]);
     } else {
         cmd.args(["-i", "app.rc", "-O", "coff", "-o", out]);
