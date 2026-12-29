@@ -1277,6 +1277,17 @@ impl App {
                 );
             }
             Tab::Log => {
+                d.text(
+                    r(x + 112, y + 1, width - 162, 30),
+                    if width >= 740 {
+                        "Тест проверит обои в 12 точках. Снимки экрана не сохраняются."
+                    } else {
+                        "Тест проверит цвет обоев в 12 точках."
+                    },
+                    SMALL,
+                    p.dim,
+                    RIGHT,
+                );
                 for (i, line) in self
                     .journal
                     .lines()
@@ -1292,9 +1303,13 @@ impl App {
                         LEFT,
                     );
                 }
+                let row = q.bottom - 40;
+                let compact = width < 665;
+                let copy_w = if compact { 145 } else { 194 };
+                let open_w = if compact { 99 } else { 150 };
                 self.button(
                     d,
-                    r(x, q.bottom - 40, 134, 40),
+                    r(x, row, if compact { 98 } else { 118 }, 40),
                     Clear,
                     None,
                     "Очистить",
@@ -1302,11 +1317,50 @@ impl App {
                 );
                 self.button(
                     d,
-                    r(q.right - 165, q.bottom - 40, 165, 40),
-                    Journal,
-                    Some(Icon::Journal),
-                    "Открыть лог",
+                    r(
+                        q.right - copy_w - open_w - 16 - if compact { 112 } else { 182 },
+                        row,
+                        if compact { 112 } else { 182 },
+                        40,
+                    ),
+                    Probe,
+                    (!compact).then_some(Icon::Monitor),
+                    if compact {
+                        "Тест обоев"
+                    } else {
+                        "Тест переходов"
+                    },
                     Quiet,
+                );
+                self.button(
+                    d,
+                    r(q.right - copy_w - open_w - 8, row, open_w, 40),
+                    Journal,
+                    (!compact).then_some(Icon::Journal),
+                    if compact {
+                        "Открыть"
+                    } else {
+                        "Открыть лог"
+                    },
+                    Quiet,
+                );
+                self.button(
+                    d,
+                    r(q.right - copy_w, row, copy_w, 40),
+                    CopyJournal,
+                    Some(if self.copied {
+                        Icon::Check
+                    } else {
+                        Icon::Duplicate
+                    }),
+                    if self.copied {
+                        "Скопировано"
+                    } else if compact {
+                        "Копировать"
+                    } else {
+                        "Копировать файл"
+                    },
+                    Primary,
                 );
             }
             Tab::Missing => {

@@ -61,7 +61,7 @@ impl TestRun {
         self.log().matches("Рабочий стол • кадр ").count()
     }
 
-    fn until(&mut self, check: impl Fn(&TestRun) -> bool) {
+    fn until(&mut self, mut check: impl FnMut(&TestRun) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !check(self) {
             assert!(
@@ -175,9 +175,48 @@ fn tray_desktop_slideshow() {
     assert!(run.log().contains("из 3 •"), "Expected three unique photos");
     let first = read_path();
     assert_eq!(first, state.join("desktop-b.jpg"));
-    run.until(|r| r.frames() >= 2);
-    assert_eq!(read_path(), state.join("desktop-a.jpg"));
-    assert_ne!(fs::read(first).unwrap(), fs::read(read_path()).unwrap());
+    let mut seen_middle = false;
+    run.until(|r| {
+        if read_path() == state.join("desktop-transition.jpg") {
+            seen_middle = true;
+        }
+        r.frames() >= 2
+    });
+    let second = state.join("desktop-a.jpg");
+    let entry = run.log();
+    let current = entry
+        .lines()
+        .rfind(|line| line.contains("Рабочий стол • кадр"))
+        .unwrap();
+    // Windows may return a transcoded copy in the registry while running
+    // its native slideshow. The native path verifies via the monitor ID.
+    if current.ends_with("SPI") {
+        assert_eq!(read_path(), second);
+    } else {
+        assert!(
+            current.ends_with('✓') || current.ends_with("SetWallpaper"),
+            "{current}"
+        );
+    }
+    assert_ne!(fs::read(first).unwrap(), fs::read(&second).unwrap());
+    let motion = current.contains("Размытие");
+    if motion {
+        if current.ends_with("SPI → SPI") {
+            assert!(seen_middle, "Intermediate wallpaper was not applied");
+        }
+        let middle = state.join("desktop-transition.jpg");
+        let pixel =
+            |file: &std::path::Path| image::open(file).unwrap().to_rgb8().get_pixel(64, 64).0;
+        let a = pixel(&state.join("desktop-b.jpg"));
+        let b = pixel(&second);
+        let m = pixel(&middle);
+        for i in 0..3 {
+            assert!(((a[i] as i32 + b[i] as i32) / 2 - m[i] as i32).abs() <= 8);
+        }
+        println!("Verified the softened midpoint. Observed via SPI: {seen_middle}");
+    } else {
+        assert!(current.contains("Сразу"));
+    }
     // Send notifications to the test window only. Never lock the machine.
     send(h, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
     run.until(|r| r.log().contains("Рабочий стол • пауза"));
@@ -200,6 +239,43 @@ fn tray_desktop_slideshow() {
             run.log()
         );
     }
+    // Exercise the user-initiated diagnostic and file-copy command on the
+    // disposable runner only. Preserve the saved appearance preferences.
+    if motion {
+        let look = fs::read(state.join("appearance.json")).ok();
+        send(h, WM_COMMAND, 7111);
+        run.until(|r| r.log().contains("Тест • завершён"));
+        assert!(run.log().contains("Тест • Плавно •"));
+        assert!(run.log().contains("Тест • Размытие •"));
+        assert_eq!(look, fs::read(state.join("appearance.json")).ok());
+        assert!(run.frames() >= 7);
+    }
+    unsafe {
+        use windows_sys::Win32::{
+            System::{DataExchange::*, Ole::CF_HDROP},
+            UI::Shell::DragQueryFileW,
+        };
+        let serial = GetClipboardSequenceNumber();
+        send(h, WM_COMMAND, 7110);
+        run.until(|_| {
+            GetClipboardSequenceNumber() != serial
+                && IsClipboardFormatAvailable(CF_HDROP as u32) != 0
+        });
+        assert_ne!(OpenClipboard(std::ptr::null_mut()), 0);
+        let files = GetClipboardData(CF_HDROP as u32);
+        let count = DragQueryFileW(files, 0xffff_ffff, std::ptr::null_mut(), 0);
+        let mut buf = [0u16; 2048];
+        let len = DragQueryFileW(files, 0, buf.as_mut_ptr(), buf.len() as u32);
+        CloseClipboard();
+        assert_eq!(count, 1);
+        let pasted = PathBuf::from(std::ffi::OsString::from_wide(&buf[..len as usize]));
+        assert_eq!(pasted, state.join("journal.txt"));
+        assert!(fs::read_to_string(pasted).unwrap().contains(if motion {
+            "Тест • завершён"
+        } else {
+            "Рабочий стол • кадр"
+        }));
+    }
     println!("{}", run.log());
     send(h, WM_COMMAND, 7106); // Disable desktop without touching the lock task
     run.until(|r| r.log().contains("Рабочий стол • показ отключён"));
@@ -215,5 +291,7 @@ fn tray_desktop_slideshow() {
         sleep(Duration::from_millis(100));
     }
     assert!(run.app.wait().unwrap().success());
-    println!("Verified five desktop frames, pause, resume, tray, F6, disable and exit.");
+    println!(
+        "Verified wallpaper, pause, resume, tray, F6, diagnostics, CF_HDROP log, disable and exit."
+    );
 }

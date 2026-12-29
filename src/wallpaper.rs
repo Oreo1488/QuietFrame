@@ -1,9 +1,9 @@
-//! Desktop slideshow. The short-lived animation is a child of the wallpaper
-//! surface, below Explorer icons. Never draw above application windows.
-mod layer;
+//! Desktop wallpaper changes are submitted to Windows via its Shell API.
+mod native;
+mod probe;
 use crate::{win::*, worker};
 use anyhow::{ensure, Context, Result};
-use quietframe::transition::{Effect, Frame, Sequence};
+use quietframe::transition::{midpoint, sample, Effect, SOFT};
 use quietframe::{
     desktop::Pause,
     local, render, scan,
@@ -35,9 +35,10 @@ use windows_sys::Win32::{
 };
 
 pub const STATUS: u32 = WM_APP + 24;
+pub const PROBED: u32 = WM_APP + 25;
 const SETTLE: Duration = Duration::from_millis(350);
 const RETRY: Duration = Duration::from_secs(60);
-const SLOTS: [&str; 2] = ["desktop-a.jpg", "desktop-b.jpg"];
+const SLOTS: [&str; 3] = ["desktop-a.jpg", "desktop-b.jpg", "desktop-transition.jpg"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Status {
@@ -58,6 +59,7 @@ enum Event {
     Suspend(bool),
     Power,
     Next,
+    Probe,
     Quit,
 }
 
@@ -132,7 +134,7 @@ impl Wallpaper {
             let handle = self.hwnd as usize;
             let effect = self.effect.clone();
             self.thread = Some(thread::spawn(move || {
-                run(inbox, &effect, |status| {
+                run(inbox, &effect, handle, |status| {
                     if reports.send(status).is_ok() {
                         unsafe {
                             PostMessageW(handle as HWND, STATUS, 0, 0);
@@ -159,6 +161,11 @@ impl Wallpaper {
     pub fn timing(&self, cfg: &Settings) {
         if let Some(tx) = EVENTS.get() {
             let _ = tx.send(Event::Timing(cfg.ac, cfg.battery));
+        }
+    }
+    pub fn probe(&self) {
+        if let Some(tx) = EVENTS.get() {
+            let _ = tx.send(Event::Probe);
         }
     }
     pub fn next(&self) {
@@ -236,22 +243,40 @@ pub(crate) fn active_desktop() -> bool {
     }
 }
 
-fn prepare(photo: &Photo, cfg: &Settings, multiple: bool) -> Result<(Vec<u8>, Option<Frame>)> {
+struct Prepared {
+    jpeg: Vec<u8>,
+    sample: Option<image::RgbImage>,
+    size: (u32, u32),
+}
+fn jpeg(image: &image::RgbImage, quality: u8) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(image)?;
+    Ok(bytes)
+}
+fn prepare(photo: &Photo, cfg: &Settings, multiple: bool) -> Result<Prepared> {
     ensure!(local(&photo.path), "Файл недоступен");
     let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     let image = render(&photo.path, width as u32, height as u32, cfg)?;
-    let mut bytes = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 91).encode_image(&image)?;
-    Ok((bytes, multiple.then(|| Frame::from_rgb(&image))))
+    Ok(Prepared {
+        jpeg: jpeg(&image, 91)?,
+        sample: multiple.then(|| sample(&image)),
+        size: image.dimensions(),
+    })
 }
 
-// Keep the previous file intact until Windows has accepted its replacement.
-fn publish(bytes: &[u8], second: bool) -> Result<()> {
-    let dest = data(SLOTS[second as usize]);
+fn stage(bytes: &[u8], slot: usize) -> Result<()> {
     let temp = data("desktop.tmp");
     fs::write(&temp, bytes)?;
-    fs::rename(&temp, &dest)?;
-    let mut path: Vec<u16> = dest.as_os_str().encode_wide().chain([0]).collect();
+    fs::rename(&temp, data(SLOTS[slot]))?;
+    Ok(())
+}
+
+fn spi(slot: usize) -> Result<()> {
+    let mut path: Vec<u16> = data(SLOTS[slot])
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
     unsafe {
         if SystemParametersInfoW(
             SPI_SETDESKWALLPAPER,
@@ -264,6 +289,110 @@ fn publish(bytes: &[u8], second: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+struct Engine {
+    desktop: Option<native::Desktop>,
+    retry: Instant,
+    previous: Option<image::RgbImage>,
+}
+
+impl Engine {
+    fn new() -> Self {
+        Self {
+            desktop: None,
+            retry: Instant::now(),
+            previous: None,
+        }
+    }
+    fn stop(&mut self) {
+        if let Some(d) = self.desktop.as_mut() {
+            d.stop();
+        }
+    }
+    fn fallback(&mut self, err: anyhow::Error) {
+        log(&format!("Рабочий стол • резервный режим • {err:#}"));
+        self.stop();
+        self.retry = Instant::now() + RETRY;
+    }
+    fn begin(&mut self, old: usize, effect: Effect, test: bool) -> bool {
+        if effect == Effect::Cut {
+            self.stop();
+            return false;
+        }
+        if test {
+            self.retry = Instant::now();
+        }
+        if Instant::now() < self.retry {
+            return false;
+        }
+        if self.desktop.is_none() {
+            match native::Desktop::new() {
+                Ok(d) => self.desktop = Some(d),
+                Err(e) => {
+                    self.fallback(e);
+                    return false;
+                }
+            }
+        }
+        let count = if effect == Effect::Blur { 3 } else { 2 };
+        match self.desktop.as_mut().unwrap().prepare(count, old) {
+            Ok(()) => true,
+            Err(e) => {
+                self.fallback(e);
+                false
+            }
+        }
+    }
+    fn show(&mut self, slot: usize, native: &mut bool, effect: Effect) -> Result<&'static str> {
+        if *native {
+            match self.desktop.as_mut().unwrap().show(slot) {
+                Ok(method) => return Ok(method),
+                Err(e) => {
+                    self.fallback(e);
+                    *native = false;
+                }
+            }
+        }
+        if effect != Effect::Cut {
+            if let Some(d) = &self.desktop {
+                match d.still(slot) {
+                    Ok(()) => return Ok("SetWallpaper"),
+                    Err(e) => {
+                        log(&format!("Рабочий стол • {e:#}"));
+                        self.desktop = None;
+                    }
+                }
+            }
+        }
+        spi(slot)?;
+        Ok("SPI")
+    }
+    fn restore(&mut self, old: usize) {
+        self.stop();
+        if let Err(e) = spi(old) {
+            log(&format!("Рабочий стол • возврат фото • {e:#}"));
+        }
+    }
+}
+
+#[derive(Default)]
+struct Trial {
+    effect: Option<Effect>,
+}
+impl Trial {
+    fn begin(&mut self) {
+        self.effect = Some(Effect::Fade);
+        log("Тест • Плавно и Размытие • скройте окна, оставьте рабочий стол открытым");
+    }
+    fn finish(&mut self, hwnd: usize, reason: &str) {
+        if self.effect.take().is_some() {
+            log(&format!("Тест • {reason}"));
+            unsafe {
+                PostMessageW(hwnd as HWND, PROBED, 0, 0);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -297,57 +426,22 @@ impl Player {
             Event::DisplayOff(v) => self.pause.display_off = v,
             Event::Suspend(v) => self.pause.suspended = v,
             Event::Next => self.low = false,
+            Event::Probe => {}
             Event::Power | Event::Quit => {}
-        }
-    }
-}
-
-#[derive(Debug, PartialEq)]
-enum Playback {
-    Complete,
-    Changed,
-    Unavailable,
-}
-fn animate(
-    layer: &layer::Layer,
-    frames: &mut Sequence,
-    rx: &Receiver<Event>,
-    effect: &AtomicU8,
-    selected: Effect,
-) -> Result<Playback, Event> {
-    let start = Instant::now();
-    let period = Duration::from_millis(if on_battery() { 50 } else { 33 });
-    loop {
-        if let Ok(e) = rx.try_recv() {
-            return Err(e);
-        }
-        if Effect::selected(effect.load(Ordering::Relaxed), true) != selected {
-            return Ok(Playback::Changed);
-        }
-        let tick = Instant::now();
-        let elapsed = tick.duration_since(start);
-        if !layer.present(frames.at(elapsed)) {
-            return Ok(Playback::Unavailable);
-        }
-        if elapsed >= frames.duration {
-            return Ok(Playback::Complete);
-        }
-        if let Ok(e) = rx.recv_timeout(period.saturating_sub(tick.elapsed())) {
-            return Err(e);
         }
     }
 }
 
 // None means there is no timer. Changes invalidate an in-flight decode before
 // it can touch the wallpaper or advance the saved queue.
-fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
+fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Status)) {
     let mut position: Position = fs::read(data("desktop-cursor.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let mut player = Player::default();
-    let mut previous: Option<Frame> = None;
-    let mut try_after = Instant::now();
+    let mut engine = Engine::new();
+    let mut trial = Trial::default();
     let mut wait = None;
     let mut pending = None;
     let mut last_status = None;
@@ -385,15 +479,26 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
                 if matches!(event, Event::Quit) {
                     return;
                 }
+                if matches!(event, Event::Probe) {
+                    trial.begin();
+                } else if !matches!(event, Event::Power) {
+                    trial.finish(hwnd, "прерван изменением режима");
+                }
                 if matches!(event, Event::Configure(_)) {
+                    engine.stop();
+                    engine.previous = None;
                     status(Status::Starting);
                 }
                 player.update(event);
             }
             wait = if player.cfg.is_none() {
-                previous = None;
+                engine.stop();
+                engine.previous = None;
+                trial.finish(hwnd, "включите показ на рабочем столе");
                 None
             } else if player.pause.active() {
+                engine.stop();
+                trial.finish(hwnd, "сеанс приостановлен");
                 status(Status::Paused);
                 None
             } else if timing_only && player.photos.len() > 1 && !player.low && player.errors == 0 {
@@ -413,6 +518,8 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
         }
         let Some(cfg) = &player.cfg else { return };
         if !active_desktop() {
+            engine.stop();
+            trial.finish(hwnd, "рабочий стол недоступен");
             status(Status::Paused);
             wait = Some(Duration::from_secs(10));
             continue;
@@ -425,6 +532,8 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
             Supply::Mains
         };
         if player.low && cfg.save_power && battery && power.BatteryLifePercent <= 15 {
+            engine.stop();
+            trial.finish(hwnd, "низкий заряд");
             status(Status::LowBattery);
             wait = Some(RETRY);
             continue;
@@ -439,7 +548,13 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
                 .order(&player.photos, cfg.random)
                 .into_iter();
         }
+        if player.photos.len() < 2 {
+            trial.finish(hwnd, "добавьте хотя бы два фото");
+            engine.stop();
+        }
         let Some(&index) = player.order.as_slice().first() else {
+            engine.stop();
+            trial.finish(hwnd, "добавьте хотя бы два фото");
             status(Status::Empty);
             wait = Some(RETRY);
             continue;
@@ -451,109 +566,135 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
             continue;
         }
         if !active_desktop() {
+            engine.stop();
+            trial.finish(hwnd, "рабочий стол недоступен");
             status(Status::Paused);
             wait = Some(Duration::from_secs(10));
             continue;
         }
-        let selected = Effect::selected(effect.load(Ordering::Relaxed), true);
-        let mut cover = None;
-        if selected != Effect::Cut && Instant::now() >= try_after {
-            if let (Some(old), Ok((_, Some(new)))) = (&previous, &encoded) {
-                if let Some(mut frames) = Sequence::new(old, new, selected) {
-                    if let Ok(e) = rx.try_recv() {
-                        pending = Some(e);
-                        continue;
-                    }
-                    if !active_desktop() {
-                        status(Status::Paused);
-                        wait = Some(Duration::from_secs(10));
-                        continue;
-                    }
-                    let mut unavailable = true;
-                    if let Some(layer) = layer::Layer::attach() {
-                        match animate(&layer, &mut frames, &rx, effect, selected) {
-                            Ok(Playback::Complete) => {
-                                cover = Some(layer);
-                                unavailable = false;
-                            }
-                            Ok(Playback::Changed) => unavailable = false,
-                            Ok(Playback::Unavailable) => {}
-                            Err(e) => {
-                                pending = Some(e);
-                                continue;
-                            }
-                        }
-                    }
-                    if unavailable {
-                        // An alternative shell or a restarting Explorer may lack
-                        // a background surface. Keep static wallpaper working.
-                        log("Рабочий стол • слой переходов недоступен, обычная смена обоев");
-                        try_after = Instant::now() + RETRY;
+        let requested = trial
+            .effect
+            .unwrap_or_else(|| Effect::selected(effect.load(Ordering::Relaxed), true));
+        let mut selected = Effect::Cut;
+        let old = position.second as usize;
+        let target = 1 - old;
+        let result = encoded.and_then(|frame| {
+            stage(&frame.jpeg, target)?;
+            if let (Some(before), Some(after)) = (&engine.previous, &frame.sample) {
+                if before.dimensions() == after.dimensions() {
+                    selected = requested;
+                    if selected == Effect::Blur {
+                        let middle = midpoint(before, after, frame.size)
+                            .context("Размер кадра изменился")?;
+                        stage(&jpeg(&middle, 80)?, SOFT)?;
                     }
                 }
             }
-        }
-        if let Ok(e) = rx.try_recv() {
-            pending = Some(e);
-            continue;
-        }
-        if !active_desktop() {
-            status(Status::Paused);
-            wait = Some(Duration::from_secs(10));
-            continue;
-        }
-        match encoded.and_then(|(bytes, frame)| {
-            publish(&bytes, !position.second)?;
-            previous = frame;
-            Ok(())
-        }) {
-            Ok(()) => {
+            if let Ok(event) = rx.try_recv() {
+                pending = Some(event);
+                return Ok(None);
+            }
+            if !active_desktop() {
+                return Ok(None);
+            }
+            let testing = trial.effect.is_some() && selected != Effect::Cut;
+            let observer = testing.then(probe::Probe::start);
+            let mut native = engine.begin(old, selected, testing);
+            if let Ok(event) = rx.try_recv() {
+                engine.stop();
+                pending = Some(event);
+                return Ok(None);
+            }
+            if !active_desktop() {
+                engine.stop();
+                return Ok(None);
+            }
+            let mut via = String::new();
+            if selected == Effect::Blur {
+                let method = match engine.show(SOFT, &mut native, selected) {
+                    Ok(method) => method,
+                    Err(e) => {
+                        engine.restore(old);
+                        return Err(e);
+                    }
+                };
+                via = format!("{method} → ");
+                // A real wallpaper is visible during the middle of the blur.
+                // On cancellation always leave a sharp image on the desktop.
+                if let Ok(event) = rx.recv_timeout(Duration::from_millis(550)) {
+                    engine.restore(old);
+                    pending = Some(event);
+                    return Ok(None);
+                }
+            }
+            if let Ok(event) = rx.try_recv() {
+                if selected == Effect::Blur {
+                    engine.restore(old);
+                } else {
+                    engine.stop();
+                }
+                pending = Some(event);
+                return Ok(None);
+            }
+            if !active_desktop() {
+                if selected == Effect::Blur {
+                    engine.restore(old);
+                } else {
+                    engine.stop();
+                }
+                return Ok(None);
+            }
+            match engine.show(target, &mut native, selected) {
+                Ok(method) => via.push_str(method),
+                Err(e) => {
+                    engine.restore(old);
+                    return Err(e);
+                }
+            }
+            engine.previous = frame.sample;
+            Ok(Some((via, observer)))
+        });
+        match result {
+            Ok(None) => {
+                if pending.is_none() {
+                    engine.stop();
+                    trial.finish(hwnd, "пауза, рабочий стол недоступен");
+                    status(Status::Paused);
+                    wait = Some(Duration::from_secs(10));
+                }
+                continue;
+            }
+            Ok(Some((method, observer))) => {
                 player.errors = 0;
                 position.second = !position.second;
                 status(Status::Playing);
-                if let (Some(layer), Some(frame)) = (cover.as_ref(), previous.as_ref()) {
-                    // Hold the exact end frame during the shell's own refresh.
-                    // Keep servicing the window queue and stop immediately on pause.
-                    let until = Instant::now() + Duration::from_millis(550);
-                    if layer.present(frame) {
-                        while Instant::now() < until && layer.pump() {
-                            if let Ok(e) = rx.try_recv() {
-                                pending = Some(e);
-                                break;
-                            }
-                            thread::sleep(Duration::from_millis(16));
-                        }
-                    }
-                }
                 log(&format!(
-                    "Рабочий стол • кадр {} из {} • {} с{}{}",
+                    "Рабочий стол • кадр {} из {} • {} с • {} • {method}",
                     index + 1,
                     player.photos.len(),
                     cfg.interval(supply),
-                    match (cover.is_some(), selected) {
-                        (true, Effect::Blur) => " • Размытие",
-                        (true, Effect::Fade) => " • Плавно",
-                        _ => "",
-                    },
-                    cover
-                        .as_ref()
-                        .map(|layer| {
-                            let (w, h) = layer.size();
-                            format!(
-                                " • ULW {} {w}×{h} • отправлено кадров {}",
-                                layer.layout(),
-                                layer.submitted()
-                            )
-                        })
-                        .unwrap_or_default()
+                    selected.label()
                 ));
+                if let Some(observer) = observer {
+                    if let Ok(event) = rx.recv_timeout(Duration::from_millis(1400)) {
+                        pending = Some(event);
+                    }
+                    observer.finish(selected.label());
+                    if selected == Effect::Fade {
+                        trial.effect = Some(Effect::Blur);
+                    } else {
+                        trial.finish(hwnd, "завершён • возвращены выбранные настройки");
+                    }
+                }
             }
             Err(e) => {
+                trial.finish(hwnd, "остановлен из-за ошибки");
                 player.errors += 1;
                 status(Status::Error);
                 log(&format!("Рабочий стол • ошибка смены фото • {e:#}"));
             }
         }
+
         player.order.next();
         position.cursor.advance(&photo.path);
         if let Err(e) = save("desktop-cursor.json", &position) {
@@ -567,9 +708,14 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
             player.errors,
             start.elapsed(),
         ) {
+            Next::Wait(delay) if trial.effect.is_some() => {
+                Some(delay.min(Duration::from_millis(850)))
+            }
             Next::Wait(delay) => Some(delay),
             Next::LowBattery => {
                 player.low = true;
+                engine.stop();
+                trial.finish(hwnd, "низкий заряд");
                 status(Status::LowBattery);
                 Some(RETRY)
             }
@@ -578,6 +724,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
                 None
             }
             Next::OnlyPhoto | Next::TooManyErrors => {
+                engine.stop();
                 player.errors = 0;
                 Some(RETRY)
             }

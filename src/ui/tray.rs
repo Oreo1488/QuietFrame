@@ -20,6 +20,8 @@ pub const DESKTOP: usize = 7106;
 pub const NEXT: usize = 7107;
 pub const SHOW_LOCK: usize = 7108;
 pub const SHOW_DESKTOP: usize = 7109;
+pub const COPY_LOG: usize = 7110;
+pub const PROBE: usize = 7111;
 const ID: u32 = 1;
 static RESTART: AtomicU32 = AtomicU32::new(0);
 pub fn explorer_restarted(m: u32) -> bool {
@@ -141,6 +143,9 @@ pub(super) fn menu(
                 wide("Следующее фото на рабочем столе").as_ptr(),
             );
         }
+        if desktop {
+            AppendMenuW(popup, MF_STRING, PROBE, wide("Тест переходов").as_ptr());
+        }
         let (id, title) = match schedule {
             Schedule::Enabled => (TOGGLE, "Отключить показ при блокировке"),
             Schedule::Disabled if deferred || target != Target::Lock => {
@@ -159,6 +164,12 @@ pub(super) fn menu(
             },
             id,
             wide(title).as_ptr(),
+        );
+        AppendMenuW(
+            popup,
+            MF_STRING,
+            COPY_LOG,
+            wide("Копировать файл журнала").as_ptr(),
         );
         let login = match tray_at_login() {
             Ok(true) => MF_CHECKED,

@@ -472,6 +472,10 @@ impl<'a> Canvas<'a> {
                 line(&[(19, 9), (19, 11)]);
                 self.box_(r(x + 4, y + 8, 8, 4), 1, c);
             }
+            Duplicate => {
+                draw(6, 6, 11, 12, 2);
+                line(&[(3, 13), (3, 3), (13, 3)]);
+            }
             Journal => {
                 draw(3, 2, 14, 16, 2);
                 for b in [6, 10, 14] {
@@ -533,6 +537,7 @@ pub enum Icon {
     Monitor,
     Power,
     Journal,
+    Duplicate,
     Left,
     Right,
     Up,

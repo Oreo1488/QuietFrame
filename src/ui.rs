@@ -1,3 +1,4 @@
+mod clipboard;
 mod draw;
 mod media;
 mod preview;
@@ -116,6 +117,8 @@ enum Action {
     SetInterval(Supply, u64),
     Economy,
     Journal,
+    CopyJournal,
+    Probe,
     Clear,
 }
 struct App {
@@ -149,6 +152,7 @@ struct App {
     scanning: bool,
     tray: tray::Tray,
     journal: String,
+    copied: bool,
     buttons: Vec<(R, Action)>,
     hover: Option<Action>,
     drag: Option<(i32, i32)>,
@@ -264,7 +268,7 @@ impl App {
             let prompt = concat!(
                 "Включить слайд-шоу на рабочем столе?\n\n",
                 "QuietFrame заменит текущий фон на всех мониторах. ",
-                "После отключения останется последний кадр.\n\n",
+                "Для переходов используется слайд-шоу Windows. После отключения останется последний кадр.\n\n",
                 "Показ работает, пока приложение открыто или свёрнуто в трей. ",
                 "Для запуска при входе включите эту опцию в меню значка."
             );
@@ -714,7 +718,36 @@ impl App {
             }
             Economy => self.profiles.cfg.save_power = !self.profiles.cfg.save_power,
             Journal => open(&data("journal.txt").to_string_lossy()),
-            Clear => fs::write(data("journal.txt"), "")?,
+            CopyJournal => {
+                self.copied = false;
+                clipboard::copy_log(h)?;
+                self.copied = true;
+                unsafe {
+                    SetTimer(h, 4, 2000, None);
+                }
+            }
+            Probe => {
+                ensure!(
+                    self.profiles.enabled,
+                    "Сначала включите показ на рабочем столе и выберите хотя бы два фото."
+                );
+                ensure!(self.motion(),"Включите эффекты анимации Windows и отключите «Уменьшить движение» в оформлении.");
+                self.wallpaper.probe();
+                unsafe {
+                    ShowWindow(
+                        h,
+                        if self.tray.present {
+                            SW_HIDE
+                        } else {
+                            SW_MINIMIZE
+                        },
+                    );
+                }
+            }
+            Clear => {
+                self.copied = false;
+                fs::write(data("journal.txt"), "")?;
+            }
         }
         if let Some(old) = old {
             if old != self.profiles.cfg {
@@ -778,6 +811,9 @@ impl App {
         if let Some(tab) = self.tab {
             return match (tab, key) {
                 (_, VK_ESCAPE) => Some(Close),
+                (Tab::Log, VK_C) if unsafe { GetKeyState(VK_CONTROL as i32) } < 0 => {
+                    Some(CopyJournal)
+                }
                 (Tab::Colors, VK_LEFT) => Some(Hue(self.draft.hue.saturating_sub(1))),
                 (Tab::Colors, VK_RIGHT) => Some(Hue((self.draft.hue + 1).min(360))),
                 (Tab::Colors, VK_RETURN) => Some(ApplyLook),
@@ -877,6 +913,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             | WM_SETTINGCHANGE
             | WM_POWERBROADCAST
             | WM_DISPLAYCHANGE
+            | wallpaper::PROBED
             | wallpaper::STATUS
             | media::READY
     ) {
@@ -925,6 +962,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             WM_COMMAND if w == tray::DESKTOP && l == 0 => {
                 action = Some(Action::Arm(Target::Desktop))
             }
+            WM_COMMAND if w == tray::COPY_LOG && l == 0 => action = Some(Action::CopyJournal),
+            WM_COMMAND if w == tray::PROBE && l == 0 => action = Some(Action::Probe),
             WM_COMMAND if w == tray::NEXT && l == 0 => action = Some(Action::NextPhoto),
             WM_COMMAND if w == tray::LOGIN && l == 0 => {
                 if let Err(e) = toggle_tray_at_login() {
@@ -984,6 +1023,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     app.scanner.start(&app.profiles.cfg);
                 }
                 app.receive();
+            }
+            wallpaper::PROBED => {
+                app.tab = Some(Tab::Log);
+                app.edit = None;
+                app.journal = fs::read_to_string(data("journal.txt")).unwrap_or_default();
+                if wallpaper::active_desktop() {
+                    PostMessageW(h, tray::RESTORE, 0, 0);
+                }
             }
             READY | wallpaper::STATUS => app.receive(),
             WM_GETMINMAXINFO => {
@@ -1048,6 +1095,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     app.supply = next;
                     app.reset_clock(h);
                 }
+            }
+            WM_TIMER if w == 4 => {
+                KillTimer(h, 4);
+                app.copied = false;
             }
             WM_TIMER if w == 3 => {
                 if IsWindowVisible(h) == 0 {
@@ -1230,7 +1281,7 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.2")
+            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.3")
                 .as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,
@@ -1290,6 +1341,7 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             buttons: vec![],
             hover: None,
             journal: String::new(),
+            copied: false,
             drag: None,
             rows: 1,
 
