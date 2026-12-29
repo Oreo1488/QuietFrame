@@ -526,7 +526,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
                     }
                 }
                 log(&format!(
-                    "Рабочий стол • кадр {} из {} • {} с{}",
+                    "Рабочий стол • кадр {} из {} • {} с{}{}",
                     index + 1,
                     player.photos.len(),
                     cfg.interval(supply),
@@ -534,7 +534,18 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, report: impl Fn(Status)) {
                         (true, Effect::Blur) => " • Размытие",
                         (true, Effect::Fade) => " • Плавно",
                         _ => "",
-                    }
+                    },
+                    cover
+                        .as_ref()
+                        .map(|layer| {
+                            let (w, h) = layer.size();
+                            format!(
+                                " • ULW {} {w}×{h} • отправлено кадров {}",
+                                layer.layout(),
+                                layer.submitted()
+                            )
+                        })
+                        .unwrap_or_default()
                 ));
             }
             Err(e) => {

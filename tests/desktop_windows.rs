@@ -188,8 +188,19 @@ fn tray_desktop_slideshow() {
     assert_eq!(run.frames(), 2, "Resuming while locked advanced the queue");
     send(h, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
     run.until(|r| r.frames() >= 3);
-    send(h, WM_COMMAND, 7107);
-    run.until(|r| r.frames() >= 4);
+    // Exercise each manual path before the next 5-second timer can fire.
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F6;
+    for (expected, message, code) in [(4, WM_COMMAND, 7107), (5, WM_KEYDOWN, u32::from(VK_F6))] {
+        let started = Instant::now();
+        send(h, message, code);
+        run.until(|r| r.frames() >= expected);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "Manual advance timed out: {}",
+            run.log()
+        );
+    }
+    println!("{}", run.log());
     send(h, WM_COMMAND, 7106); // Disable desktop without touching the lock task
     run.until(|r| r.log().contains("Рабочий стол • показ отключён"));
     let cfg: DesktopSettings =
@@ -204,5 +215,5 @@ fn tray_desktop_slideshow() {
         sleep(Duration::from_millis(100));
     }
     assert!(run.app.wait().unwrap().success());
-    println!("Verified four desktop frames, pause, resume, next, disable and exit.");
+    println!("Verified five desktop frames, pause, resume, tray, F6, disable and exit.");
 }

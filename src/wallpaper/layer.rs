@@ -10,7 +10,12 @@ use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
-    UI::WindowsAndMessaging::*,
+    UI::{
+        HiDpi::{
+            GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
+        },
+        WindowsAndMessaging::*,
+    },
 };
 
 #[derive(Clone, Copy)]
@@ -105,16 +110,173 @@ unsafe extern "system" fn collect(_: HMONITOR, _: HDC, rect: *mut RECT, context:
     1
 }
 
+// A single, reusable DIB is handed to the desktop compositor for each frame.
+// Never write into the child window's DC: a full-size sibling can clip that
+// DC even when StretchDIBits reports that it copied all the scanlines.
+struct Surface {
+    dc: HDC,
+    bitmap: HBITMAP,
+    original: HGDIOBJ,
+    pixels: *mut u32,
+    size: SIZE,
+}
+impl Surface {
+    unsafe fn new(width: i32, height: i32) -> Option<Self> {
+        if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 36_000_000 {
+            return None;
+        }
+        let dc = CreateCompatibleDC(null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        let info = bitmap_info(width, height);
+        let mut pixels = null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut pixels, null_mut(), 0);
+        if bitmap.is_null() || pixels.is_null() {
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            DeleteDC(dc);
+            return None;
+        }
+        let original = SelectObject(dc, bitmap);
+        if original.is_null() || original as isize == -1 {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            return None;
+        }
+        // Initialize any gaps between monitors as well as the alpha bytes.
+        pixels
+            .cast::<u32>()
+            .write_bytes(0, width as usize * height as usize);
+        SetStretchBltMode(dc, COLORONCOLOR);
+        Some(Self {
+            dc,
+            bitmap,
+            original,
+            pixels: pixels.cast(),
+            size: SIZE {
+                cx: width,
+                cy: height,
+            },
+        })
+    }
+    unsafe fn upload(&self, window: HWND, rects: &[RECT], frame: &Frame) -> bool {
+        let info = bitmap_info(frame.width as i32, frame.height as i32);
+        for r in rects {
+            let lines = StretchDIBits(
+                self.dc,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                0,
+                0,
+                frame.width as i32,
+                frame.height as i32,
+                frame.pixels.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+            if lines == 0 || lines == GDI_ERROR {
+                return false;
+            }
+        }
+        if GdiFlush() == 0 {
+            return false;
+        }
+        // GDI does not guarantee the alpha byte of scaled BI_RGB pixels.
+        let count = self.size.cx as usize * self.size.cy as usize;
+        // The 32bpp DIB has a tightly packed row stride. GdiFlush completed
+        // before CPU access, and the DIB lives until after the upload.
+        for pixel in std::slice::from_raw_parts_mut(self.pixels, count) {
+            *pixel |= 0xff00_0000;
+        }
+        UpdateLayeredWindow(
+            window,
+            null_mut(),
+            null(),
+            &self.size,
+            self.dc,
+            &POINT { x: 0, y: 0 },
+            0,
+            &BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            },
+            ULW_ALPHA,
+        ) != 0
+    }
+}
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.original);
+            DeleteObject(self.bitmap);
+            DeleteDC(self.dc);
+        }
+    }
+}
+
+fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..unsafe { zeroed() }
+        },
+        ..unsafe { zeroed() }
+    }
+}
+
+// Use Explorer's coordinate space on laptops with mixed monitor scaling.
+struct HostScale(DPI_AWARENESS_CONTEXT);
+impl Drop for HostScale {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                SetThreadDpiAwarenessContext(self.0);
+            }
+        }
+    }
+}
+
 pub(super) struct Layer {
+    _scale: HostScale,
+    submitted: std::cell::Cell<u32>,
+    surface: Surface,
     window: HWND,
     host: Host,
     monitors: Vec<RECT>,
 }
 impl Layer {
+    pub fn submitted(&self) -> u32 {
+        self.submitted.get()
+    }
+    pub fn layout(&self) -> &'static str {
+        if self.host.below.is_null() {
+            "WorkerW"
+        } else {
+            "Progman"
+        }
+    }
+    pub fn size(&self) -> (i32, i32) {
+        (self.surface.size.cx, self.surface.size.cy)
+    }
     pub fn attach() -> Option<Self> {
         unsafe { Self::create(desktop_host()?) }
     }
     unsafe fn create(host: Host) -> Option<Self> {
+        let scale = HostScale(SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(
+            host.parent,
+        )));
         let mut bounds = zeroed();
         if IsWindowVisible(host.parent) == 0
             || GetClientRect(host.parent, &mut bounds) == 0
@@ -158,16 +320,13 @@ impl Layer {
         if RegisterClassW(&desc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
             return None;
         }
-        let layered = !host.below.is_null();
-        let style = WS_EX_TRANSPARENT
-            | WS_EX_NOACTIVATE
-            | WS_EX_NOPARENTNOTIFY
-            | if layered { WS_EX_LAYERED } else { 0 };
+        let surface = Surface::new(bounds.right, bounds.bottom)?;
+        let style = WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY | WS_EX_LAYERED;
         let window = CreateWindowExW(
             style,
             class.as_ptr(),
             null(),
-            WS_CHILD | WS_CLIPSIBLINGS,
+            WS_CHILD,
             0,
             0,
             bounds.right,
@@ -181,27 +340,16 @@ impl Layer {
             return None;
         }
         let layer = Self {
+            _scale: scale,
+            submitted: std::cell::Cell::new(0),
+            surface,
             window,
             host,
             monitors,
         };
-        if !layer.valid() || (layered && SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA) == 0)
-        {
-            return None;
-        }
-        if SetWindowPos(
-            window,
-            host.below,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-        ) == 0
-        {
-            return None;
-        }
-        Some(layer)
+        // Never mix SetLayeredWindowAttributes with UpdateLayeredWindow.
+        // Keep the surface hidden until a complete first frame is available.
+        layer.valid().then_some(layer)
     }
     fn valid(&self) -> bool {
         unsafe {
@@ -217,7 +365,7 @@ impl Layer {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            self.valid() && IsWindowVisible(self.window) != 0
+            self.valid() && IsWindowVisible(self.host.parent) != 0
         }
     }
     pub fn present(&self, frame: &Frame) -> bool {
@@ -225,45 +373,35 @@ impl Layer {
             return false;
         }
         unsafe {
-            let dc = GetDC(self.window);
-            if dc.is_null() {
+            if !self.surface.upload(self.window, &self.monitors, frame) {
                 return false;
             }
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: frame.width as i32,
-                    biHeight: -(frame.height as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    ..zeroed()
-                },
-                ..zeroed()
-            };
-            let mut painted = false;
-            SetStretchBltMode(dc, COLORONCOLOR);
-            for r in &self.monitors {
-                let lines = StretchDIBits(
-                    dc,
-                    r.left,
-                    r.top,
-                    r.right - r.left,
-                    r.bottom - r.top,
+            // An Explorer repaint can re-order its children. Keep our own
+            // window immediately behind the icons, above the wallpaper.
+            let reorder = IsWindowVisible(self.window) == 0
+                || GetWindow(self.window, GW_HWNDPREV) != self.host.below;
+            if reorder
+                && SetWindowPos(
+                    self.window,
+                    self.host.below,
                     0,
                     0,
-                    frame.width as i32,
-                    frame.height as i32,
-                    frame.pixels.as_ptr().cast(),
-                    &info,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-                painted |= lines != 0 && lines != GDI_ERROR;
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                ) == 0
+            {
+                return false;
             }
-            GdiFlush();
-            ReleaseDC(self.window, dc);
-            painted
+            if !self.pump()
+                || IsWindowVisible(self.window) == 0
+                || GetWindow(self.window, GW_HWNDPREV) != self.host.below
+            {
+                return false;
+            }
+            windows_sys::Win32::Graphics::Dwm::DwmFlush();
+            self.submitted.set(self.submitted.get() + 1);
+            true
         }
     }
 }
@@ -291,14 +429,14 @@ mod tests {
         let instance = GetModuleHandleW(null());
         let class = wide(class);
         let desc = WNDCLASSW {
-            lpfnWndProc: Some(proc),
+            lpfnWndProc: Some(DefWindowProcW),
             hInstance: instance,
             lpszClassName: class.as_ptr(),
             ..zeroed()
         };
         RegisterClassW(&desc);
         let h = CreateWindowExW(
-            ex,
+            ex | WS_EX_NOACTIVATE,
             class.as_ptr(),
             null(),
             WS_VISIBLE | if parent.is_null() { WS_POPUP } else { WS_CHILD },
@@ -319,6 +457,10 @@ mod tests {
     #[ignore = "needs a private interactive desktop"]
     fn draws_behind_icons_and_destroys_both_forms_of_wallpaper_layer() {
         unsafe {
+            assert_eq!(
+                std::env::var("QUIETFRAME_TEST_DESKTOP").as_deref(),
+                Ok("isolated")
+            );
             let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let first = Frame::from_rgb(&RgbImage::from_fn(280, 140, |x, _| {
                 Rgb([if x >= 140 { 255 } else { 0 }, 0, 0])
@@ -342,7 +484,35 @@ mod tests {
                         window("WorkerW", null_mut(), 0, 32, 32),
                     )
                 };
-                let icon_list = window("SHELLDLL_DefView", icons, 0, 32, 32);
+                let icon_list = window("SHELLDLL_DefView", icons, WS_EX_LAYERED, 32, 32);
+                let marker = Surface::new(32, 32).unwrap();
+                let green = Frame::from_rgb(&RgbImage::from_pixel(32, 32, Rgb([0, 255, 0])));
+                assert!(marker.upload(
+                    icon_list,
+                    &[RECT {
+                        left: 0,
+                        top: 0,
+                        right: 32,
+                        bottom: 32
+                    }],
+                    &green
+                ));
+                if !raised {
+                    for top in [surface, icons] {
+                        assert_ne!(
+                            SetWindowPos(
+                                top,
+                                HWND_TOP,
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
+                            ),
+                            0
+                        );
+                    }
+                }
                 let host = find_host(shell).expect("test wallpaper host");
                 assert_eq!(host.parent, surface);
                 let layer = Layer::create(host).expect("create transition layer");
@@ -352,18 +522,54 @@ mod tests {
                     SendMessageW(handle, WM_NCHITTEST, 0, 0),
                     HTTRANSPARENT as isize
                 );
-                if raised {
-                    assert_eq!(GetWindow(handle, GW_HWNDPREV), icon_list);
+                // Wine X11 maps layered children to independent X windows.
+                // Test Win32 hit-testing, Z-order and wallpaper pixels there.
+                // The additional icon-composition check requires native DWM.
+                let x11 = !GetModuleHandleW(wide("winex11.drv").as_ptr()).is_null();
+                if x11 {
+                    println!("Wine X11: no native DWM icon-composition check");
                 }
                 let pixel = |x| {
-                    let dc = GetDC(handle);
+                    // Sample the composited output of the isolated test desktop.
+                    // Reading the child's own DC can mask an invisible surface.
+                    for _ in 0..3 {
+                        assert!(layer.pump());
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                    let dc = GetDC(null_mut());
                     let color = GetPixel(dc, x, h / 2);
-                    ReleaseDC(handle, dc);
+                    let icon_color = GetPixel(dc, 14, 14);
+                    ReleaseDC(null_mut(), dc);
+                    assert_eq!(
+                        WindowFromPoint(POINT { x: 14, y: 14 }),
+                        icon_list,
+                        "mouse hits the icon"
+                    );
+                    if !raised {
+                        assert_eq!(GetWindow(surface, GW_HWNDPREV), icons);
+                    }
+                    if !x11 {
+                        assert_eq!(icon_color, 0x00ff00, "DWM must keep the icon visible");
+                    }
                     color
                 };
+                let _ = pixel(14);
                 for effect in [Effect::Fade, Effect::Blur] {
                     let mut frames = Sequence::new(&first, &second, effect).unwrap();
+                    if raised && effect == Effect::Blur {
+                        // Simulate Explorer changing the stacking order.
+                        SetWindowPos(
+                            handle,
+                            HWND_TOP,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                    }
                     assert!(layer.present(frames.at(Duration::ZERO)));
+                    assert_eq!(GetWindow(handle, GW_HWNDPREV), host.below);
                     assert_eq!(pixel(w * 3 / 4), 0x0000ff);
                     assert!(layer.present(frames.at(frames.duration / 2)));
                     let mix = pixel(w * 3 / 4);
@@ -404,6 +610,7 @@ mod tests {
                     Ok(Playback::Complete)
                 ));
                 assert_eq!(pixel(w * 3 / 4), 0xff0000);
+                assert!(layer.submitted() > 8);
                 drop(layer);
                 assert_eq!(IsWindow(handle), 0);
                 assert_ne!(IsWindow(icon_list), 0);

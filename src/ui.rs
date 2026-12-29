@@ -1230,7 +1230,7 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.1")
+            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.2")
                 .as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,

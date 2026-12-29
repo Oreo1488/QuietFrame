@@ -1,4 +1,4 @@
-# QuietFrame 1.0.0-beta.1+fix.1 for Windows 11 x64
+# QuietFrame 1.0.0-beta.1+fix.2 for Windows 11 x64
 
 ## Install or upgrade
 
@@ -6,7 +6,7 @@ Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFra
 
 Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 
-To upgrade from 0.8.0 or the original beta, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
+To upgrade from 0.8.0, the original beta or Fix 1, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
 
 ## Photos and preview
 
@@ -24,7 +24,7 @@ Click the current interval below the preview, initially 5 с. Select Сеть (A
 
 The first wallpaper appears without an effect. With at least two photos enabled, select Размытие (blur), Плавно (crossfade) or Сразу (instant). Press Готово and use F6 in the main window or Next from the tray. The effect also applies to automatic desktop changes. Попробовать affects only the preview.
 
-Windows animation effects must be enabled and the app’s reduced motion option must be off. If the Explorer wallpaper surface is unavailable, the slideshow continues without animation. The log records the fallback and the app will retry after a minute.
+Windows animation effects must be enabled and the app’s reduced motion option must be off. If the Explorer wallpaper surface is unavailable, the slideshow continues without animation. The ULW entries in the log show the Explorer host, dimensions and submitted frame count. These entries do not confirm visibility. The log records the fallback and the app will retry after a minute.
 
 ## Enable a slideshow
 
