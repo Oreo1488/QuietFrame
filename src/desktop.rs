@@ -19,7 +19,7 @@ pub struct DesktopSettings {
 
 pub struct Profiles {
     pub cfg: Settings,
-    other: Option<Settings>,
+    other: Settings,
     pub target: Target,
     pub enabled: bool,
 }
@@ -30,11 +30,13 @@ impl Profiles {
             enabled: desktop.as_ref().is_some_and(|d| d.enabled),
             cfg: lock,
             target: Target::Lock,
-            other: desktop.map(|mut d| {
-                d.photos.normalize_timing();
-                d.photos.mode = d.photos.mode.min(3);
-                d.photos
-            }),
+            other: desktop
+                .map(|mut d| {
+                    d.photos.normalize_timing();
+                    d.photos.mode = d.photos.mode.min(3);
+                    d.photos
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -42,7 +44,7 @@ impl Profiles {
         if target == self.target {
             &self.cfg
         } else {
-            self.other.as_ref().unwrap_or(&self.cfg)
+            &self.other
         }
     }
 
@@ -53,23 +55,10 @@ impl Profiles {
         }
     }
 
-    pub fn needs_copy(&self) -> bool {
-        self.other.is_none()
-    }
-
     pub fn select(&mut self, target: Target) {
         if target != self.target {
-            let other = self.other.get_or_insert_with(|| self.cfg.clone());
-            other.beige = self.cfg.beige;
-            std::mem::swap(&mut self.cfg, other);
+            std::mem::swap(&mut self.cfg, &mut self.other);
             self.target = target;
-        }
-    }
-
-    pub fn theme(&mut self, beige: bool) {
-        self.cfg.beige = beige;
-        if let Some(other) = self.other.as_mut() {
-            other.beige = beige;
         }
     }
 }
@@ -95,53 +84,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn upgrade_is_opt_in_and_copies_only_on_first_use() {
+    fn old_lock_settings_are_preserved_without_seeding_a_new_desktop() {
         let lock: Settings =
             serde_json::from_str(r#"{"folders":["nature"],"ac":12,"beige":true}"#).unwrap();
-        let mut p = Profiles::new(lock, None);
-        assert!(!p.enabled && p.needs_copy());
-        p.cfg.battery = 33;
-        let original = p.cfg.clone();
+        let mut p = Profiles::new(lock.clone(), None);
+        assert!(!p.enabled);
         p.select(Target::Desktop);
-        assert_eq!(p.cfg, original);
-        assert!(!p.needs_copy());
-        p.cfg.folders.push("desktop-only".into());
-        p.cfg.exclude.insert("nature/a.jpg".into());
-        p.cfg.ac = 47;
-        p.cfg.mode = 2;
-        p.enabled = true;
-        let desktop = p.desktop();
-        p.select(Target::Lock);
-        assert_eq!(p.cfg, original);
-        p.cfg.folders.clear();
-        p.select(Target::Desktop);
-        assert_eq!(p.desktop(), desktop);
-        assert_eq!(p.cfg.folders.len(), 2);
-        assert!(p.settings(Target::Lock).folders.is_empty());
-    }
-
-    #[test]
-    fn independent_profiles_round_trip_with_one_app_theme() {
-        let mut p = Profiles::new(Settings::default(), None);
-        p.select(Target::Desktop);
-        p.enabled = true;
-        p.cfg.folders.push("desktop".into());
+        assert!(p.cfg.files.is_empty() && p.cfg.folders.is_empty());
+        p.cfg.files.push("home.jpg".into());
         p.cfg.battery = 65;
-        p.theme(true);
-        let lock = serde_json::to_vec(p.settings(Target::Lock)).unwrap();
-        let desk = serde_json::to_vec(&p.desktop()).unwrap();
-        let mut loaded = Profiles::new(
-            serde_json::from_slice(&lock).unwrap(),
-            Some(serde_json::from_slice(&desk).unwrap()),
-        );
-        assert!(loaded.enabled && loaded.cfg.beige);
-        assert!(loaded.cfg.folders.is_empty());
-        assert_eq!(loaded.cfg.battery, 5);
+        p.enabled = true;
+        p.select(Target::Lock);
+        assert_eq!(p.cfg, lock);
+        let serialized = serde_json::to_vec(&p.desktop()).unwrap();
+        let mut loaded = Profiles::new(lock, Some(serde_json::from_slice(&serialized).unwrap()));
+        assert!(loaded.enabled);
+        assert!(loaded.cfg.files.is_empty() && loaded.cfg.beige);
         loaded.select(Target::Desktop);
-        assert_eq!(loaded.cfg, p.cfg);
-        loaded.theme(false);
-        loaded.select(Target::Lock);
-        assert!(!loaded.cfg.beige);
+        assert_eq!(loaded.cfg.battery, 65);
+        assert_eq!(loaded.cfg.files, vec![std::path::PathBuf::from("home.jpg")]);
+        assert!(loaded.cfg.folders.is_empty());
     }
 
     #[test]

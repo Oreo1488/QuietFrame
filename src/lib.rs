@@ -18,6 +18,7 @@ use std::{
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub files: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub exclude: HashSet<PathBuf>,
     pub recursive: bool,
@@ -35,6 +36,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            files: vec![],
             folders: vec![],
             exclude: HashSet::new(),
             recursive: true,
@@ -86,16 +88,75 @@ pub struct Photo {
     pub size: u64,
     pub group: usize,
 }
+pub fn path_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+pub fn supported(path: &Path) -> bool {
+    // Do not re-import generated desktop or lock frames when a parent of
+    // LocalAppData is among the user's albums.
+    #[cfg(windows)]
+    let cache = std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("QuietFrame"));
+    #[cfg(windows)]
+    if cache.as_ref().is_some_and(|dir| {
+        path.parent()
+            .is_some_and(|parent| parent.as_os_str().eq_ignore_ascii_case(dir.as_os_str()))
+    }) && path.file_name().is_some_and(|n| {
+        let name = n.to_string_lossy().to_ascii_lowercase();
+        matches!(name.as_str(), "desktop-a.jpg" | "desktop-b.jpg")
+            || name.starts_with("frame-") && name.ends_with(".jpg")
+    }) {
+        return false;
+    }
+    matches!(
+        path.extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .as_str(),
+        "jpg" | "jpeg" | "bmp" | "png" | "webp"
+    )
+}
+impl Settings {
+    pub fn add_sources(&mut self, items: Vec<PathBuf>) -> usize {
+        let mut files: HashSet<_> = self.files.iter().map(|p| path_key(p)).collect();
+        let mut added = 0;
+        for path in items {
+            if !local(&path) {
+                continue;
+            }
+            if path.is_dir() {
+                if self.folders.iter().any(|p| path_key(p) == path_key(&path)) {
+                    continue;
+                }
+                self.folders.push(path);
+            } else if supported(&path) && path.is_file() && files.insert(path_key(&path)) {
+                self.files.push(path);
+            } else {
+                continue;
+            }
+            added += 1;
+        }
+        added
+    }
+    pub fn prune_exclusions(&mut self) {
+        let files: HashSet<_> = self.files.iter().map(|p| path_key(p)).collect();
+        let dirs: Vec<_> = self
+            .folders
+            .iter()
+            .map(|p| PathBuf::from(path_key(p)))
+            .collect();
+        self.exclude.retain(|path| {
+            let key = path_key(path);
+            files.contains(&key) || dirs.iter().any(|dir| Path::new(&key).starts_with(dir))
+        });
+    }
+}
 pub fn scan(cfg: &Settings) -> Vec<Photo> {
     scan_while(cfg, || true).expect("unconditional scan")
 }
 fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     let mut photos = vec![];
     let mut known = HashSet::new();
-    // Do not re-import generated desktop or lock frames when a parent of
-    // LocalAppData is among the user's albums.
-    #[cfg(windows)]
-    let cache = std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("QuietFrame"));
     for (group, root) in cfg.folders.iter().enumerate() {
         if !active() {
             return None;
@@ -127,26 +188,7 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                 if !md.is_file() {
                     continue;
                 }
-                #[cfg(windows)]
-                if cache.as_ref().is_some_and(|dir| {
-                    path.parent().is_some_and(|parent| {
-                        parent.as_os_str().eq_ignore_ascii_case(dir.as_os_str())
-                    })
-                }) && path.file_name().is_some_and(|n| {
-                    let name = n.to_string_lossy().to_ascii_lowercase();
-                    matches!(name.as_str(), "desktop-a.jpg" | "desktop-b.jpg")
-                        || name.starts_with("frame-") && name.ends_with(".jpg")
-                }) {
-                    continue;
-                }
-                let ext = path
-                    .extension()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_ascii_lowercase();
-                if matches!(ext.as_str(), "jpg" | "jpeg" | "bmp" | "png" | "webp")
-                    && known.insert(path.to_string_lossy().to_lowercase())
-                {
+                if supported(&path) && known.insert(path_key(&path)) {
                     photos.push(Photo {
                         path,
                         size: md.len(),
@@ -158,6 +200,34 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     }
     if !active() {
         return None;
+    }
+    for path in &cfg.files {
+        if !active() {
+            return None;
+        }
+        if !supported(path) || !local(path) || !known.insert(path_key(path)) {
+            continue;
+        }
+        if let Ok(md) = path.metadata() {
+            if md.is_file() {
+                photos.push(Photo {
+                    path: path.clone(),
+                    size: md.len(),
+                    group: cfg.folders.len(),
+                });
+            }
+        }
+    }
+    // The Windows picker and directory enumeration may spell the same path
+    // with different casing. Preserve exclusions across overlapping sources.
+    if !cfg.exclude.is_empty() {
+        let excluded: std::collections::HashMap<_, _> =
+            cfg.exclude.iter().map(|p| (path_key(p), p)).collect();
+        for photo in &mut photos {
+            if let Some(path) = excluded.get(&path_key(&photo.path)) {
+                photo.path.clone_from(path);
+            }
+        }
     }
     photos.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     active().then_some(photos)

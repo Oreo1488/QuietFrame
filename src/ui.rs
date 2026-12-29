@@ -1,7 +1,12 @@
 mod draw;
 mod media;
+mod preview;
+mod theme;
 mod tray;
 mod view;
+use preview::Preview;
+use std::path::PathBuf;
+use theme::Look;
 
 use crate::{
     wallpaper::{self, Wallpaper},
@@ -58,13 +63,34 @@ enum Tab {
     Display,
     Power,
     Log,
+    Colors,
+    Missing,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Arm(Target),
     Select(Target),
     NextPhoto,
-    Theme,
+    ApplyLook,
+    SetTheme(u8),
+    Hue(u16),
+    Spectrum(i32, i32),
+    Reduce,
+    Layout(bool),
+    Effect(u8),
+    Play,
+    Try,
+    AddPhotos,
+    DropItems,
+    RemovePhoto,
+    MissingFile(usize),
+    Forget(usize),
+    MissingPage(isize),
+    Nop,
+    Number,
+    Adjust(i32),
+    SaveTime,
+    Nav(isize),
     Add,
     Remove,
     Refresh,
@@ -73,7 +99,7 @@ enum Action {
     Recursive,
     Home,
     Folder(usize),
-    Grid(isize),
+
     Row(usize),
     Toggle(usize),
     All,
@@ -93,6 +119,23 @@ enum Action {
     Clear,
 }
 struct App {
+    look: Look,
+    draft: Look,
+    light: bool,
+    animations: bool,
+    popup: Option<Instant>,
+    spectrum: Option<(i32, i32)>,
+    preview: Preview,
+    supply: Supply,
+    typing: bool,
+    pending: Vec<PathBuf>,
+    missing: Vec<usize>,
+    jump: Option<PathBuf>,
+    nav: usize,
+    nav_width: i32,
+    cols: usize,
+    missing_page: usize,
+    timer_rect: R,
     profiles: Profiles,
     wallpaper: Wallpaper,
     photos: Vec<Photo>,
@@ -110,7 +153,7 @@ struct App {
     hover: Option<Action>,
     drag: Option<(i32, i32)>,
     rows: usize,
-    page_size: usize,
+
     scale: f32,
     fonts: std::rc::Rc<Fonts>,
     media: Media,
@@ -118,7 +161,9 @@ struct App {
 }
 thread_local! {static UI:RefCell<Option<App>>=const{RefCell::new(None)};}
 fn time(v: u64) -> String {
-    if v % 60 == 0 {
+    if v == 3600 {
+        "1 ч".into()
+    } else if v % 60 == 0 {
         format!("{} мин", v / 60)
     } else {
         format!("{v} с")
@@ -126,7 +171,7 @@ fn time(v: u64) -> String {
 }
 fn name(p: &Path) -> String {
     p.file_name()
-        .unwrap_or_else(|| p.as_os_str())
+        .unwrap_or(p.as_os_str())
         .to_string_lossy()
         .into()
 }
@@ -144,8 +189,8 @@ fn screen_size() -> (u32, u32) {
         ((w * 1600 / edge).max(1), (h * 1600 / edge).max(1))
     }
 }
-fn title_bar(hwnd: HWND, beige: bool) {
-    let p = palette(beige);
+fn title_bar(hwnd: HWND, p: Palette) {
+    let beige = p.bg > 0x808080;
     for (prop, value) in [(20, (!beige) as u32), (35, bgr(p.bg)), (36, bgr(p.text))] {
         unsafe {
             DwmSetWindowAttribute(hwnd, prop, (&value as *const u32).cast(), 4);
@@ -153,32 +198,51 @@ fn title_bar(hwnd: HWND, beige: bool) {
     }
 }
 impl App {
+    fn colors(&self) -> Palette {
+        if self.tab == Some(Tab::Colors) {
+            self.draft.colors(self.light)
+        } else {
+            self.look.colors(self.light)
+        }
+    }
+    fn motion(&self) -> bool {
+        self.animations && !self.look.reduce
+    }
+    fn all(&self) -> usize {
+        self.profiles.cfg.folders.len() + 1
+    }
     fn rescan(&mut self) {
+        self.preview = Preview::default();
+        self.missing.clear();
         self.photos.clear();
         self.gallery.reload(&self.profiles.cfg, &[]);
         self.media.clear();
         self.scanning = true;
         self.scanner.start(&self.profiles.cfg);
+        self.gallery.open(Some(self.all()));
     }
     fn select(&mut self, target: Target) -> Result<()> {
         if self.profiles.target != target {
-            if self.profiles.needs_copy() {
-                save("desktop.json", &self.profiles.desktop())?;
-            }
             self.profiles.select(target);
+            self.jump = None;
+            self.nav = 0;
             self.gallery = Gallery::default();
             self.edit = None;
             self.rescan();
         }
         Ok(())
     }
-    fn publish_settings(&mut self, theme: bool) -> Result<()> {
-        if theme || self.profiles.target == Target::Lock {
+    fn publish_settings(&mut self, timing_only: bool) -> Result<()> {
+        if self.profiles.target == Target::Lock {
             save("config.json", self.profiles.settings(Target::Lock))?;
         } else {
             save("desktop.json", &self.profiles.desktop())?;
             if self.profiles.enabled {
-                self.wallpaper.configure(Some(&self.profiles.cfg));
+                if timing_only {
+                    self.wallpaper.timing(&self.profiles.cfg);
+                } else {
+                    self.wallpaper.configure(Some(&self.profiles.cfg));
+                }
             }
         }
         Ok(())
@@ -261,11 +325,32 @@ impl App {
         if let Some(catalog) = self.scanner.take_latest() {
             self.photos = catalog.photos;
             self.gallery.albums = catalog.albums;
+            let known: std::collections::HashSet<_> =
+                self.photos.iter().map(|p| path_key(&p.path)).collect();
+            self.missing = self
+                .profiles
+                .cfg
+                .files
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| (!known.contains(&path_key(p))).then_some(i))
+                .collect();
+            if let Some(path) = self.jump.take() {
+                if let Some(i) = self
+                    .gallery
+                    .files()
+                    .iter()
+                    .position(|&i| self.photos[i].path == path)
+                {
+                    self.gallery.selected = i;
+                    self.gallery.reveal(self.rows);
+                }
+            }
             self.scanning = false;
             log(&format!(
                 "Поиск фотографий • {} мс • папок {}, фото {}",
                 catalog.elapsed.as_millis(),
-                self.gallery.albums.len(),
+                self.profiles.cfg.folders.len(),
                 self.photos.len()
             ));
         }
@@ -289,8 +374,12 @@ impl App {
         use Action::*;
         let changes_config = matches!(
             a,
-            Add | Remove
-                | Theme
+            Add | AddPhotos
+                | DropItems
+                | Remove
+                | RemovePhoto
+                | MissingFile(_)
+                | Forget(_)
                 | Recursive
                 | Shuffle
                 | Toggle(_)
@@ -342,29 +431,71 @@ impl App {
                     Schedule::Enabled
                 };
             }
-            Theme => {
-                self.profiles.theme(!self.profiles.cfg.beige);
-                title_bar(h, self.profiles.cfg.beige);
+            Nop | Spectrum(..) => {}
+            SetTheme(t) => self.draft.theme = t,
+            Hue(color) => self.draft.hue = color,
+            Reduce => self.draft.reduce = !self.draft.reduce,
+            Layout(_) | Effect(_) | ApplyLook => {
+                let mut next = self.look;
+                match a {
+                    Layout(list) => {
+                        next.list = list;
+                        self.gallery.offset = self.gallery.selected;
+                    }
+                    Effect(effect) => next.effect = effect,
+                    _ => {
+                        next = self.draft;
+                        self.tab = None;
+                    }
+                }
+                save("appearance.json", &next)?;
+                self.look = next;
+                title_bar(h, self.colors());
             }
-            Add => {
-                if let Some(path) = pick(h)? {
-                    if let Some(i) = self.profiles.cfg.folders.iter().position(|p| p == &path) {
-                        self.gallery.open(Some(i));
-                    } else {
-                        self.profiles.cfg.folders.push(path);
-                        self.rescan();
-                        self.gallery.open(Some(self.profiles.cfg.folders.len() - 1));
-                    }
+            Play => {
+                self.preview.playing = !self.preview.playing && self.gallery.current().is_some();
+                if self.preview.playing
+                    && self
+                        .gallery
+                        .current()
+                        .is_some_and(|i| self.profiles.cfg.exclude.contains(&self.photos[i].path))
+                {
+                    self.advance(1, true);
+                }
+            }
+            Try => {
+                self.tab = None;
+                self.advance(1, false);
+            }
+            Add | AddPhotos | DropItems => {
+                let paths = if a == DropItems {
+                    std::mem::take(&mut self.pending)
+                } else {
+                    pick(h, a == Add)?
+                };
+                if paths.is_empty() {
+                    return Ok(());
+                }
+                self.jump = paths.first().cloned();
+                let count = paths.len();
+                let n = self.profiles.cfg.add_sources(paths);
+                if n == 0 {
+                    self.jump = None;
+                    alert(h,"Нет новых снимков. Проверьте, что файлы ещё не добавлены и находятся на локальном диске. Поддерживаются JPG, PNG, BMP и WebP.");
+                } else {
+                    log(&format!("Новых источников • {n} из {count}"));
+                    self.rescan();
                     self.tab = None;
-                    unsafe {
-                        KillTimer(h, 1);
-                    }
                 }
             }
             Remove => {
-                if let Some(f) = self.gallery.folder {
+                if let Some(f) = self
+                    .gallery
+                    .folder
+                    .filter(|&f| f < self.profiles.cfg.folders.len())
+                {
                     let prompt = format!(
-                        "Убрать папку «{}» из показа?\n\nФайлы останутся на диске.",
+                        "Убрать папку «{}» из этой подборки? Файлы останутся на диске.",
                         name(&self.profiles.cfg.folders[f])
                     );
                     if unsafe {
@@ -376,20 +507,87 @@ impl App {
                         )
                     } == IDYES
                     {
-                        let dir = self.profiles.cfg.folders.remove(f);
-                        self.profiles.cfg.exclude.retain(|p| {
-                            !p.starts_with(&dir)
-                                || self
-                                    .profiles
-                                    .cfg
-                                    .folders
-                                    .iter()
-                                    .any(|root| p.starts_with(root))
-                        });
-                        self.gallery.open(None);
+                        self.profiles.cfg.folders.remove(f);
+                        self.profiles.cfg.prune_exclusions();
                         self.rescan();
                     }
                 }
+            }
+            RemovePhoto => {
+                if let Some(i) = self.gallery.current() {
+                    let path = &self.photos[i].path;
+                    if let Some(j) = self
+                        .profiles
+                        .cfg
+                        .files
+                        .iter()
+                        .position(|p| path_key(p) == path_key(path))
+                    {
+                        let note = if self.photos[i].group < self.profiles.cfg.folders.len() {
+                            "Снимок останется в добавленной папке."
+                        } else {
+                            "Файл останется на диске."
+                        };
+                        let prompt = format!("Убрать «{}» из отдельных фото? {note}", name(path));
+                        if unsafe {
+                            MessageBoxW(
+                                h,
+                                wide(&prompt).as_ptr(),
+                                wide("QuietFrame").as_ptr(),
+                                MB_YESNO | MB_ICONQUESTION,
+                            )
+                        } == IDYES
+                        {
+                            self.profiles.cfg.files.remove(j);
+                            self.profiles.cfg.prune_exclusions();
+                            self.rescan();
+                        }
+                    } else {
+                        self.toggle(self.gallery.selected);
+                    }
+                }
+            }
+            MissingPage(delta) => {
+                self.missing_page = self.missing_page.saturating_add_signed(delta)
+            }
+            MissingFile(j) | Forget(j) => {
+                if j >= self.profiles.cfg.files.len() {
+                    return Ok(());
+                }
+                if matches!(a, MissingFile(_)) {
+                    let picks = pick(h, false)?;
+                    if picks.is_empty() {
+                        return Ok(());
+                    }
+                    ensure!(
+                        picks.len() == 1
+                            && local(&picks[0])
+                            && picks[0].is_file()
+                            && supported(&picks[0]),
+                        "Нужен один локальный снимок."
+                    );
+                    let new = picks[0].clone();
+                    ensure!(
+                        !self
+                            .profiles
+                            .cfg
+                            .files
+                            .iter()
+                            .enumerate()
+                            .any(|(i, p)| i != j && path_key(p) == path_key(&new)),
+                        "Фото уже в подборке."
+                    );
+                    let old = std::mem::replace(&mut self.profiles.cfg.files[j], new.clone());
+                    if self.profiles.cfg.exclude.remove(&old) {
+                        self.profiles.cfg.exclude.insert(new.clone());
+                    }
+                    self.jump = Some(new);
+                } else {
+                    self.profiles.cfg.files.remove(j);
+                    self.profiles.cfg.prune_exclusions();
+                }
+                self.tab = None;
+                self.rescan();
             }
             Refresh => {
                 self.rescan();
@@ -407,17 +605,20 @@ impl App {
                 self.rescan();
             }
             Shuffle => self.profiles.cfg.random = !self.profiles.cfg.random,
-            Folder(i) => self.gallery.open(Some(i)),
-            Home => {
-                if let Some(f) = self.gallery.folder {
-                    self.gallery.page = f / self.page_size.max(1);
-                }
-                self.gallery.open(None);
+            Folder(i) => {
+                self.preview.stop();
+                self.gallery.open(Some(i));
+                self.preview.playing = false;
             }
-            Grid(d) => self.gallery.page = self.gallery.page.saturating_add_signed(d),
+            Home => {
+                self.gallery.open(Some(self.all()));
+                self.preview.playing = false;
+            }
+            Nav(delta) => self.nav = self.nav.saturating_add_signed(delta),
             Row(i) => {
                 if i < self.gallery.files().len() {
-                    self.gallery.selected = i
+                    self.gallery.selected = i;
+                    self.gallery.reveal(self.rows);
                 }
             }
             Toggle(i) => self.toggle(i),
@@ -430,7 +631,7 @@ impl App {
                     }
                 }
             }
-            Move(delta) => self.gallery.step(delta, self.rows),
+            Move(delta) => self.advance(delta, false),
             Scroll(delta) => self.gallery.offset = self.gallery.offset.saturating_add_signed(delta),
             Thumb(..) => {}
             Zoom => {
@@ -441,6 +642,20 @@ impl App {
             }
             Drawer(t) => {
                 self.tab = if self.tab == Some(t) { None } else { Some(t) };
+                if t == Tab::Colors {
+                    self.draft = self.look;
+                }
+                if t == Tab::Power {
+                    self.edit = Some((
+                        self.supply,
+                        self.profiles.cfg.interval(self.supply).to_string(),
+                    ));
+                    self.typing = false;
+                }
+                if t == Tab::Missing {
+                    self.missing_page = 0;
+                }
+                self.popup = self.motion().then(Instant::now);
                 if self.tab == Some(Tab::Log) {
                     unsafe {
                         SetTimer(h, 1, 3000, None);
@@ -450,9 +665,9 @@ impl App {
                         KillTimer(h, 1);
                     }
                 }
-                self.gallery.reveal(self.rows);
             }
             Close => {
+                self.edit = None;
                 self.tab = None;
                 unsafe {
                     KillTimer(h, 1);
@@ -467,13 +682,30 @@ impl App {
                     self.profiles.cfg.blur + 3
                 }
             }
-            EditInterval(source) => self.edit = Some((source, String::new())),
+            EditInterval(source) => {
+                self.edit = Some((source, self.profiles.cfg.interval(source).to_string()));
+                self.typing = false;
+            }
+            Number => self.typing = false,
+            Adjust(delta) => {
+                if let Some((_, digits)) = &mut self.edit {
+                    let n = digits.parse::<i32>().unwrap_or(5);
+                    *digits = (n + delta).clamp(5, 3600).to_string();
+                    self.typing = false;
+                }
+            }
+            SaveTime => {
+                if let Some((s, digits)) = &self.edit {
+                    return self.action(h, SetInterval(*s, digits.parse().unwrap_or(0)));
+                }
+            }
             SetInterval(source, seconds) => {
                 ensure!(
                     (MIN_SECONDS..=MAX_SECONDS).contains(&seconds),
                     "Введите интервал от 5 до 3600 секунд."
                 );
                 self.profiles.cfg.set_interval(source, seconds);
+                self.tab = None;
                 self.edit = None;
             }
             Economy => self.profiles.cfg.save_power = !self.profiles.cfg.save_power,
@@ -482,15 +714,29 @@ impl App {
         }
         if let Some(old) = old {
             if old != self.profiles.cfg {
-                if let Err(e) = self.publish_settings(a == Theme) {
-                    self.profiles.theme(old.beige);
+                if let Err(e) = self.publish_settings(matches!(a, SetInterval(..))) {
                     self.profiles.cfg = old;
-                    title_bar(h, self.profiles.cfg.beige);
+
                     self.gallery.open(None);
                     self.rescan();
                     return Err(e);
                 }
             }
+        }
+        if matches!(
+            a,
+            Play | Move(_) | Row(_) | Try | SetInterval(..) | Home | Folder(_) | Select(_)
+        ) || !self.preview.playing
+        {
+            self.reset_clock(h);
+        }
+        if self
+            .gallery
+            .folder
+            .is_some_and(|f| self.gallery.albums[f].included == 0)
+        {
+            self.preview.playing = false;
+            self.reset_clock(h);
         }
         if self.tab == Some(Tab::Log) {
             self.journal = fs::read_to_string(data("journal.txt")).unwrap_or_default();
@@ -500,12 +746,19 @@ impl App {
     fn key(&mut self, key: u16) -> Option<Action> {
         if let Some((s, digits)) = &mut self.edit {
             match key {
-                VK_ESCAPE => self.edit = None,
+                VK_ESCAPE => return Some(Action::Close),
+                VK_UP => return Some(Action::Adjust(1)),
+                VK_DOWN => return Some(Action::Adjust(-1)),
                 VK_RETURN => return Some(Action::SetInterval(*s, digits.parse().unwrap_or(0))),
                 VK_BACK => {
                     digits.pop();
+                    self.typing = true;
                 }
-                VK_0..=VK_9 | VK_NUMPAD0..=VK_NUMPAD9 if digits.len() < 4 => {
+                VK_0..=VK_9 | VK_NUMPAD0..=VK_NUMPAD9 if !self.typing || digits.len() < 4 => {
+                    if !self.typing {
+                        digits.clear();
+                        self.typing = true;
+                    }
                     let digit = if key >= VK_NUMPAD0 {
                         key - VK_NUMPAD0
                     } else {
@@ -518,10 +771,21 @@ impl App {
             return None;
         }
         use Action::*;
+        if let Some(tab) = self.tab {
+            return match (tab, key) {
+                (_, VK_ESCAPE) => Some(Close),
+                (Tab::Colors, VK_LEFT) => Some(Hue(self.draft.hue.saturating_sub(1))),
+                (Tab::Colors, VK_RIGHT) => Some(Hue((self.draft.hue + 1).min(360))),
+                (Tab::Colors, VK_RETURN) => Some(ApplyLook),
+                _ => None,
+            };
+        }
         match key {
+            VK_P => Some(Play),
+            VK_T => Some(Drawer(Tab::Power)),
+            VK_O => Some(AddPhotos),
             VK_ESCAPE if self.gallery.expanded => Some(Zoom),
-            VK_ESCAPE if self.tab.is_some() => Some(Close),
-            VK_ESCAPE | VK_BACK if self.gallery.folder.is_some() => Some(Home),
+            VK_ESCAPE | VK_BACK if self.gallery.folder != Some(self.all()) => Some(Home),
             VK_F5 if !self.gallery.expanded => Some(Refresh),
             VK_F6 if self.profiles.enabled => Some(NextPhoto),
             VK_RETURN => Some(Zoom),
@@ -605,6 +869,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             | WM_MOUSEWHEEL
             | WM_KEYDOWN
             | WM_TIMER
+            | WM_DROPFILES
+            | WM_SETTINGCHANGE
+            | WM_POWERBROADCAST
             | WM_DISPLAYCHANGE
             | wallpaper::STATUS
             | media::READY
@@ -638,6 +905,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 }
                 KillTimer(h, 1);
                 app.drag = None;
+                app.spectrum = None;
+                app.tab = None;
+                app.preview = Preview::default();
+                KillTimer(h, 2);
+                KillTimer(h, 3);
                 app.edit = None;
                 app.hover = None;
                 app.gallery.expanded = false;
@@ -676,6 +948,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                         Target::Desktop
                     };
                     app.tab = None;
+                    app.edit = None;
                     app.gallery.expanded = false;
                     KillTimer(h, 1);
                     if let Err(e) = app.select(target) {
@@ -684,6 +957,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 }
                 if w == tray::INTERVAL {
                     app.tab = Some(Tab::Power);
+                    app.edit = Some((
+                        app.supply,
+                        app.profiles.cfg.interval(app.supply).to_string(),
+                    ));
+                    app.typing = false;
                     app.gallery.expanded = false;
                     KillTimer(h, 1);
                 }
@@ -722,9 +1000,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     let bmp = CreateCompatibleBitmap(dc, bounds.right, bounds.bottom);
                     let old = SelectObject(mem, bmp);
                     let fonts = app.fonts.clone();
-                    let view = Canvas::new(mem, &fonts, scale, palette(app.profiles.cfg.beige));
+                    let view = Canvas::new(mem, &fonts, scale, app.colors());
                     app.paint(&view, logical(bounds.right), logical(bounds.bottom));
                     drop(view);
+                    if let Some(tab) = app.tab {
+                        let layer = Canvas::new(mem, &fonts, scale, app.colors());
+                        app.overlay(&layer, tab, logical(bounds.right), logical(bounds.bottom));
+                    }
+                    if app.preview.animating() || app.popup.is_some() {
+                        SetTimer(h, 3, 17, None);
+                    } else {
+                        KillTimer(h, 3);
+                    }
                     BitBlt(dc, 0, 0, bounds.right, bounds.bottom, mem, 0, 0, SRCCOPY);
                     SelectObject(mem, old);
                     DeleteObject(bmp);
@@ -734,6 +1021,44 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 return 0;
             }
             media::READY => app.receive(),
+            WM_DROPFILES => {
+                let paths = dropped(w);
+                if app.tab.is_none() {
+                    app.pending = paths;
+                    action = Some(Action::DropItems);
+                }
+            }
+            WM_SETTINGCHANGE => {
+                app.light = light_system();
+                app.animations = animations_enabled();
+                title_bar(h, app.colors());
+            }
+            WM_POWERBROADCAST => {
+                let next = if on_battery() {
+                    Supply::Battery
+                } else {
+                    Supply::Mains
+                };
+                if next != app.supply {
+                    app.supply = next;
+                    app.reset_clock(h);
+                }
+            }
+            WM_TIMER if w == 3 => {
+                if IsWindowVisible(h) == 0 {
+                    KillTimer(h, 3);
+                    return 0;
+                }
+            }
+            WM_TIMER if w == 2 => {
+                if !app.preview.playing || IsWindowVisible(h) == 0 {
+                    KillTimer(h, 2);
+                    return 0;
+                }
+                if !app.preview.loading && app.tab.is_none() && wallpaper::active_desktop() {
+                    app.advance(1, true);
+                }
+            }
             WM_TIMER => {
                 app.receive();
                 let journal = fs::read_to_string(data("journal.txt")).unwrap_or_default();
@@ -744,6 +1069,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             }
             WM_DISPLAYCHANGE => app.screen = screen_size(),
             WM_MOUSEMOVE => {
+                if let Some((x, width)) = app.spectrum {
+                    app.draft.hue =
+                        ((logical(l as i16 as i32) - x) * 360 / width).clamp(0, 360) as u16;
+                    InvalidateRect(h, null(), 0);
+                    return 0;
+                }
                 if let Some((origin, span)) = app.drag {
                     let y = (logical((l >> 16) as i16 as i32) - origin).clamp(0, span);
                     let last = app.gallery.files().len().saturating_sub(app.rows);
@@ -761,8 +1092,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 app.hover = hit
             }
             WM_LBUTTONDOWN => {
-                app.edit = None;
-                if let Some(Action::Thumb(start, span)) = hit {
+                if let Some(Action::Spectrum(x, width)) = hit {
+                    app.spectrum = Some((x, width));
+                    SetCapture(h);
+                    action = Some(Action::Hue(
+                        ((logical(l as i16 as i32) - x) * 360 / width).clamp(0, 360) as u16,
+                    ));
+                } else if let Some(Action::Thumb(start, span)) = hit {
                     app.drag = Some((logical((l >> 16) as i16 as i32) - start, span));
                     SetCapture(h);
                 } else {
@@ -770,19 +1106,34 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 }
             }
             WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                if app.drag.take().is_some() && m == WM_LBUTTONUP {
+                let captured = app.drag.take().is_some() | app.spectrum.take().is_some();
+                if captured && m == WM_LBUTTONUP {
                     ReleaseCapture();
                 }
             }
             WM_MOUSEWHEEL => {
                 let delta = if (w >> 16) as i16 > 0 { -1 } else { 1 };
-                action = Some(if app.gallery.folder.is_none() {
-                    Action::Grid(delta)
-                } else if app.gallery.expanded {
-                    Action::Move(delta)
-                } else {
-                    Action::Scroll(3 * delta)
-                });
+                if app.tab.is_some() {
+                    return 0;
+                }
+                let mut point = POINT {
+                    x: l as i16 as i32,
+                    y: (l >> 16) as i16 as i32,
+                };
+                ScreenToClient(h, &mut point);
+                action = Some(
+                    if !app.gallery.expanded && logical(point.x) < app.nav_width {
+                        Action::Nav(delta)
+                    } else if app.gallery.expanded {
+                        Action::Move(delta)
+                    } else {
+                        Action::Scroll(if app.look.list {
+                            3 * delta
+                        } else {
+                            delta * app.cols as isize
+                        })
+                    },
+                );
             }
             WM_KEYDOWN => action = app.key(w as u16),
             _ => {}
@@ -800,6 +1151,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
         }
         0
     })
+}
+fn animations_enabled() -> bool {
+    let mut enabled = 1i32;
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut i32).cast(),
+            0,
+        );
+    }
+    enabled != 0
 }
 pub fn run(start_in_tray: bool) -> Result<()> {
     unsafe {
@@ -824,10 +1187,11 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             None
         };
         let mut profiles = Profiles::new(cfg, desktop);
-        if profiles.enabled {
+        if profiles.enabled || (profiles.cfg.files.is_empty() && profiles.cfg.folders.is_empty()) {
             profiles.select(Target::Desktop);
         }
-        let icon = LoadIconW(instance, 1usize as *const u16);
+        // MAKEINTRESOURCEW(1) is the icon ID, not a string pointer.
+        let icon = LoadIconW(instance, std::ptr::without_provenance(1));
         let wc = WNDCLASSW {
             lpfnWndProc: Some(proc),
             hInstance: instance,
@@ -856,12 +1220,12 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             .min((area.w() - border.w()) as f32 / 805.)
             .min((area.h() - border.h()) as f32 / 515.)
             .max(0.75);
-        let width = ((1148. * scale) as i32).min(area.w());
-        let height = ((762. * scale) as i32).min(area.h());
+        let width = ((1376. * scale) as i32).min(area.w());
+        let height = ((874. * scale) as i32).min(area.h());
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Рабочий стол и экран блокировки     0.8").as_ptr(),
+            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1").as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,
             (area.bottom + area.top - height) / 2,
@@ -873,11 +1237,36 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             null(),
         );
         ensure!(!h.is_null(), "Не удалось открыть окно");
-        title_bar(h, profiles.cfg.beige);
+        let look = Look::load(profiles.cfg.beige);
+        let light = light_system();
+        title_bar(h, look.colors(light));
+        windows_sys::Win32::UI::Shell::DragAcceptFiles(h, 1);
         let handle = h as usize;
         let mut gallery = Gallery::default();
         gallery.reload(&profiles.cfg, &[]);
+        gallery.open(Some(profiles.cfg.folders.len() + 1));
         let app = App {
+            look,
+            draft: look,
+            light,
+            animations: animations_enabled(),
+            popup: None,
+            spectrum: None,
+            preview: Preview::default(),
+            supply: if on_battery() {
+                Supply::Battery
+            } else {
+                Supply::Mains
+            },
+            typing: false,
+            pending: vec![],
+            missing: vec![],
+            jump: None,
+            nav: 0,
+            nav_width: 200,
+            cols: 3,
+            missing_page: 0,
+            timer_rect: r(0, 0, 0, 0),
             profiles,
             wallpaper: Wallpaper::new(h),
             photos: vec![],
@@ -897,7 +1286,7 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             journal: String::new(),
             drag: None,
             rows: 1,
-            page_size: 1,
+
             scale,
             fonts: std::rc::Rc::new(Fonts::new(scale)),
             media: Media::new(h),

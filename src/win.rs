@@ -281,28 +281,87 @@ pub fn register(enable: bool) -> Result<()> {
     log("Включён запуск при блокировке сеанса");
     Ok(())
 }
-pub fn pick(owner: HWND) -> Result<Option<PathBuf>> {
+pub fn pick(owner: HWND, folders: bool) -> Result<Vec<PathBuf>> {
     let _com = Apartment::enter()?;
-    use windows::Win32::{System::Com::*, UI::Shell::*};
+    use windows::{
+        core::w,
+        Win32::{System::Com::*, UI::Shell::*},
+    };
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+        let mut options = dialog.GetOptions()?
+            | FOS_FORCEFILESYSTEM
+            | FOS_ALLOWMULTISELECT
+            | FOS_FILEMUSTEXIST
+            | FOS_DONTADDTORECENT
+            | FOS_NODEREFERENCELINKS;
+        if folders {
+            options |= FOS_PICKFOLDERS;
+            dialog.SetTitle(w!("Добавить папки"))?;
+        } else {
+            dialog.SetTitle(w!("Добавить фотографии"))?;
+            dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                pszName: w!("Фотографии"),
+                pszSpec: w!("*.jpg;*.jpeg;*.png;*.webp;*.bmp"),
+            }])?;
+        }
+        dialog.SetOptions(options)?;
         if let Err(e) = dialog.Show(windows::Win32::Foundation::HWND(owner)) {
             if e.code().0 as u32 == 0x800704c7 {
-                return Ok(None);
+                return Ok(vec![]);
             }
             return Err(e.into());
         }
-        let p = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = p.to_string();
-        CoTaskMemFree(Some(p.0.cast()));
-        let path = PathBuf::from(path?);
-        ensure!(
-            local(&path),
-            "Нужна папка локального диска без ссылок и облачных файлов"
-        );
-        Ok(Some(path))
+        let items = dialog.GetResults()?;
+        let mut paths = vec![];
+        for i in 0..items.GetCount()? {
+            let p = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = p.to_string();
+            CoTaskMemFree(Some(p.0.cast()));
+            paths.push(PathBuf::from(path?));
+        }
+        Ok(paths)
+    }
+}
+pub unsafe fn dropped(handle: usize) -> Vec<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
+    let drop = handle as HDROP;
+    let count = DragQueryFileW(drop, u32::MAX, null_mut(), 0);
+    let mut items = vec![];
+    for i in 0..count {
+        let n = DragQueryFileW(drop, i, null_mut(), 0);
+        let mut buffer = vec![0; n as usize + 1];
+        if n > 0 && DragQueryFileW(drop, i, buffer.as_mut_ptr(), n + 1) == n {
+            items.push(std::ffi::OsString::from_wide(&buffer[..n as usize]).into());
+        }
+    }
+    DragFinish(drop);
+    items
+}
+pub fn light_system() -> bool {
+    use windows_sys::Win32::System::Registry::*;
+    let mut light = 0u32;
+    let mut len = 4;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(),
+            wide("AppsUseLightTheme").as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut light as *mut u32).cast(),
+            &mut len,
+        ) == 0
+            && light != 0
+    }
+}
+pub fn on_battery() -> bool {
+    let mut status = unsafe { std::mem::zeroed() };
+    unsafe {
+        windows_sys::Win32::System::Power::GetSystemPowerStatus(&mut status) != 0
+            && status.ACLineStatus == 0
     }
 }
 pub fn open(s: &str) {

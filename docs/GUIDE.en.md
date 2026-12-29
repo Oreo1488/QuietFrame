@@ -1,86 +1,37 @@
-# QuietFrame • Windows 11 x64
+# QuietFrame 1.0.0-beta.1 for Windows 11 x64
 
-QuietFrame uses Windows to update the desktop and lock screen backgrounds with images from your local folders. The UI is in Russian. Use the labels below to find the corresponding controls.
+## Install or upgrade
 
-## Install and verify
+Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFrame.exe as your regular Windows user. This is an unsigned test build. No Rust installation is required. To check the extracted file, compare the result of this PowerShell command with SHA256.txt.
 
-1. Download `QuietFrame-win64.zip` from https://github.com/Oreo1488/QuietFrame/releases/latest. The source archives do not contain a ready-to-run program.
-2. To check the download in PowerShell, run `Get-FileHash .\QuietFrame-win64.zip -Algorithm SHA256` in the download folder. Compare the result with the ZIP entry in `SHA256SUMS.txt` attached to the release. A matching checksum verifies file integrity. The executable is unsigned.
-3. Extract the archive to a permanent local folder. Open `QuietFrame.exe` as your usual Windows user. No installer or Rust toolchain is required.
+Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 
-## Choose one or both slideshows
+To upgrade from 0.8.0, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
 
-The top **Включить** (Enable) and **Отключить** (Disable) buttons apply to the selected tab. Theme and log are shared. Each tab has independent folders, exclusions, framing, power settings and queue progress.
+## Photos and preview
 
-### Desktop
+The interface is in Russian. Select Рабочий стол (desktop) or Блокировка (lock screen) on the left. The two have independent sources, exclusions, queues and timers. Use Добавить фото for individual photos, including Ctrl or Shift multi-selection. Repeat for other folders. Добавить папку adds an entire folder. You can also drop files and folders from Explorer.
 
-1. Select **Рабочий стол** (Desktop). The first visit copies lock settings once, without copying files. This mode is off by default. Use **Добавить папку** (folder with a plus sign) to add a folder.
-2. Select your photos and click **Включить**. Confirm the change. All monitors receive the same picture, framed for the primary display. Click **Фон Windows** (Windows logo) to choose Picture if Spotlight or another wallpaper program interferes.
-3. Click **Следующее фото** (Next photo), press F6 in the window, or use the tray menu to change the wallpaper immediately. Changes to desktop settings apply automatically. Use F5 after adding files to a folder with only one picture.
-4. Leave QuietFrame running in the tray. To resume at sign-in, tick **Запускать в трее при входе в Windows**. Exiting stops desktop playback until you reopen the program. Disabling leaves the last frame in place. To restore a different wallpaper, choose it in Windows Settings.
-5. Desktop playback pauses on session lock, suspend or display-off, and resumes on the active desktop. With low battery protection enabled, one photo remains until power returns or the battery rises above 15%.
+Supported local formats include JPEG, PNG, BMP and WebP. Network paths, links and cloud placeholders requiring a download are skipped. Моя подборка combines all sources and removes duplicate paths. Отдельные фото lists individual selections. Selecting a folder filters the preview. The actual slideshow uses all checked photos in the current profile. Removing a reference never deletes the original file. If a photo also belongs to an added folder, uncheck it to exclude it from playback. F5 refreshes the collection. Use Недоступно and Указать путь to locate moved individual files.
 
-### Lock screen
+Switch between Сетка (grid) and Список (list). Click a photo to preview it. The triangle below the photo starts or pauses the preview. The top-right corner of the photo expands it. Use the arrows to step through photos, Space to toggle inclusion, Enter to expand, and Esc to close a panel. P toggles preview playback, T opens timing and O opens the photo picker.
 
-1. Choose **Блокировка** (Lock screen). Click **Добавить папку** (Add folder). Select a folder containing at least three photos that are safe for anyone near the computer to see. Uncheck individual files to exclude them. All checked photos across all folders participate.
-2. Click **Фон Windows** or the Windows logo. Set **Personalize your lock screen** to **Picture** in Windows Settings.
-3. Click **Включить** (Enable) in QuietFrame and confirm. Windows Task Scheduler will run QuietFrame for this user on session lock. The task survives a restart. It can replace a task from an older prototype.
-4. Press Win + L. Leave the display on for 20–30 seconds and unlock. Open **Журнал** (Log) to see recent events. If only one picture appeared, check the troubleshooting section.
+## Timing and style
 
-## Folders and controls
+Click the current interval below the preview, initially 5 с. Select Сеть (AC) or Батарея (battery) and click a preset. Alternatively, enter 5 to 3600 whole seconds and press Применить (apply). Power saving pauses after one frame at 15% charge or less.
 
-Open **Мои папки** (My folders) to see album covers. Choose an album to see the photo list and preview. **Папки** (Folders) returns to the overview. **Убрать папку** removes a folder from the selection and leaves its files on disk.
+Показ at the top right controls preview transitions, framing, dimming, background blur, shuffle and subfolders. Попробовать previews a transition. Windows controls transitions on system backgrounds. Оформление opens system, dark, beige and AMOLED themes, a hue slider, suggested colors and a reduced motion option. Press Применить to save or Отмена to cancel.
 
-- **Включать подпапки** includes subfolders. Use **Обновить** (F5) to refresh. A new scan also runs when the slideshow starts and after a full cycle.
-- **Перемешивать** shuffles the queue. QuietFrame remembers progress when you unlock. Changes to the file list or shuffle mode start a new cycle.
-- **Выбрать все** and **Снять все** select or clear the current album. Space toggles the current item. Arrows change the preview. Enter expands it and Esc returns. Page Up and Page Down move one page.
-- The sun and moon icons change between beige and dark themes. The setting affects the app only.
+## Enable a slideshow
 
-The app accepts JPEG, PNG, BMP and WebP on a local fixed disk. It skips symbolic links and placeholders requiring a download. The image size limits are 75 megapixels and 320 MB of decoded data.
+Click Включить at the bottom right to enable the selected profile. Confirm the change. Отключить disables it. Windows keeps the last image until you change the background manually.
 
-## Framing and timing
+Desktop playback applies one photo to all monitors while the app is open or in the tray. Use F6 to switch immediately. Playback pauses during lock, display off and sleep.
 
-Open **Показ** (Display). The preview uses the primary monitor's aspect ratio. Windows adds the clock, notifications and any transitions.
+For the lock screen, review all checked photos first. Anyone near the PC may see them before sign-in. In Windows Settings, select Personalization, Lock screen, Picture. Use Блокировка and Включить in QuietFrame to create a per-user task in Task Scheduler. Try three photos at five seconds each, press Win + L, and wait 20–30 seconds with the display on. This requires an actual locked session. Windows may defer refreshing a background after accepting it. Check Журнал (log) after unlocking.
 
-- **Умный** (Smart) fills the screen for similar aspect ratios and uses a blurred backdrop otherwise.
-- **Заполнение** (Fill) crops around the center.
-- **Вписать** (Fit) shows the entire image with black margins.
-- **Размытие** (Blur) shows the entire image on a dimmed blurred background.
+## Tray and removal
 
-Open **Интервал и питание** (Interval and power). **От сети** means AC power and **От батареи** means battery. Both start at 5 seconds. Pick a preset, use + or −, or click a number, type 5–3600 and press Enter. Esc cancels editing. The desktop applies changes immediately. The next lock session uses the new lock settings.
+Closing or minimizing the window hides it in the notification area, stops preview playback and releases cached photos. Reopen with the tray icon or run the same EXE again. Right-click the icon for Запускать в трее при входе в Windows (start in the tray at sign-in) and Выйти из QuietFrame (exit). Exiting stops desktop playback. The lock task runs separately.
 
-![Timing panel in the beige theme](images/power.jpg)
-
-The option **Один кадр при заряде 15% и ниже** shows just one image on battery at or below 15%. Windows can delay visible changes. The lock slideshow pauses on display-off and stops on unlock. After sleep it can resume if the session is locked. It does not prevent sleep, run before the first sign-in or cover an unlocked wake screen.
-
-## Tray and startup
-
-Closing or minimizing hides the window in the notification area. Check the arrow near the clock for hidden icons. Left-click the icon or launch the program again to restore it. Right-click opens the menu.
-
-- **Запускать в трее при входе в Windows** adds or removes the optional per-user startup entry `QuietFrame Tray`. It starts disabled. With this option enabled, the settings app starts hidden and resumes desktop slides if enabled.
-- **Выйти из QuietFrame** exits the settings app. The scheduled slideshow can still start without the icon.
-- **Отключить** on the **Блокировка** tab disables the lock task. The last picture remains the background until you change it in Windows Settings.
-
-## Troubleshooting
-
-### Only one image
-
-Make sure at least two different files are checked and the active interval is short enough. Check the battery threshold and the Windows background mode. In **Журнал** select **Открыть лог** (Open log). Look for **Сеанс заблокирован** (Session locked), followed by the interval, any pauses, skipped files and stop reasons. **Кадр принят Windows** means Windows accepted a frame. The visible background may update later.
-
-### Slow startup
-
-Exit through the tray and launch the app again. The log separates time to first paint (**Запуск**) from the two background operations, scanning photos (**Поиск фотографий**) and checking Task Scheduler (**Проверка Планировщика**). They overlap. The timer starts at process creation and excludes any earlier delay.
-
-### Missing photos or failed startup
-
-Try F5, a small local folder and a supported image. If you moved the executable, disable and re-enable the task and the optional tray startup from the new location. Keep the same executable path for future updates.
-
-### Logs and privacy
-
-Open `%LOCALAPPDATA%\QuietFrame` to find `journal.txt`, lock settings in `config.json`, desktop settings in `desktop.json`, queues and two cached wallpaper files. Desktop log entries start with **Рабочий стол**. Remove personal paths and names from any excerpts before opening a public issue. Do not upload the entire folder.
-
-## Update or uninstall
-
-Exit from the tray while Windows is unlocked and replace the EXE in place. Existing 0.6 and 0.7 preferences are preserved. Desktop rotation starts disabled. Legacy 0.4–0.5 default intervals of 15 seconds on AC and 30 on battery migrate to 5. You can select those values again.
-
-Before moving or removing the program, disable both modes, set another Windows background and uncheck tray startup, then exit via the tray. Delete the extracted files. If you no longer need your local data, remove `%LOCALAPPDATA%\QuietFrame` after checking its contents. You can set another background in Windows Settings.
+Before removing the app, disable both profiles and tray startup, exit the app and reset your Windows backgrounds. Delete the extracted folder. Settings, queues, prepared wallpaper files and journal.txt remain in %LOCALAPPDATA%\QuietFrame. Delete that data only for a full reset.

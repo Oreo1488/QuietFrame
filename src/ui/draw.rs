@@ -24,45 +24,6 @@ pub struct Palette {
     pub hover: u32,
     pub stage: u32,
 }
-pub fn palette(beige: bool) -> Palette {
-    if beige {
-        Palette {
-            bg: 0xE9DECC,
-            layer: 0xF5ECDB,
-            raised: 0xEDE2D0,
-            line: 0xD6C6AD,
-            text: 0x302B25,
-            dim: 0x716352,
-            accent: 0x116354,
-            select: 0xD4E1CD,
-            primary: 0x196958,
-            on_primary: 0xFFF2D9,
-            success: 0x237053,
-            danger: 0xA4422C,
-            warm: 0xAB631C,
-            hover: 0xE8DAC3,
-            stage: 0xDED2BE,
-        }
-    } else {
-        Palette {
-            bg: 0x16191E,
-            layer: 0x21252C,
-            raised: 0x2B3039,
-            line: 0x353C46,
-            text: 0xEFF3F8,
-            dim: 0xABB6C6,
-            accent: 0x7ABFFF,
-            select: 0x243F58,
-            primary: 0x358AD8,
-            on_primary: 0xFFFFFF,
-            success: 0x73DBAD,
-            danger: 0xFF998E,
-            warm: 0xF3BF73,
-            hover: 0x303743,
-            stage: 0x13161B,
-        }
-    }
-}
 pub fn bgr(c: u32) -> u32 {
     c.swap_bytes() >> 8
 }
@@ -110,7 +71,7 @@ impl RectExt for R {
         x >= self.left && x < self.right && y >= self.top && y < self.bottom
     }
 }
-pub struct Fonts([HFONT; 7]);
+pub struct Fonts([HFONT; 8]);
 impl Fonts {
     pub fn new(scale: f32) -> Self {
         let sizes = [
@@ -121,6 +82,7 @@ impl Fonts {
             (23, 600),
             (20, 650),
             (12, 400),
+            (32, 600),
         ];
         Self(sizes.map(|(size, weight)| unsafe {
             CreateFontW(
@@ -308,7 +270,7 @@ impl<'a> Canvas<'a> {
             gp::GdipFillEllipseI(self.g, b, x, y, d, d);
         })
     }
-    fn outline(&self, q: R, rad: i32, c: u32) {
+    pub fn outline(&self, q: R, rad: i32, c: u32) {
         self.pen(c, 1.65, |p| {
             self.path(q, rad, |path| unsafe {
                 gp::GdipDrawPath(self.g, p, path);
@@ -356,20 +318,33 @@ impl<'a> Canvas<'a> {
             gp::GdipDisposeImage(bmp.cast());
         }
     }
+    pub fn shade(&self, q: R, rad: i32, alpha: u32) {
+        unsafe {
+            let mut b = null_mut();
+            gp::GdipCreateSolidFill(alpha << 24, &mut b);
+            self.path(q, rad, |path| {
+                gp::GdipFillPath(self.g, b.cast(), path);
+            });
+            gp::GdipDeleteBrush(b.cast());
+        }
+    }
     pub fn logo(&self, x: i32, y: i32) {
         let p = self.p;
-        self.box_(r(x, y, 33, 33), 9, p.primary);
-        self.outline(r(x + 6, y + 7, 21, 19), 4, p.on_primary);
-        self.dot(x + 10, y + 11, 4, p.on_primary);
+        self.box_(r(x, y, 42, 42), 18, p.primary);
+        for i in [0, 1] {
+            self.box_(r(x + 4 + i * 5, y + 15 - i * 2, 3, 13 + i * 4), 2, p.select);
+        }
+        self.box_(r(x + 14, y + 9, 23, 25), 6, p.on_primary);
         self.lines(
             x,
             y,
-            &[(7, 22), (12, 18), (16, 21), (22, 15), (27, 20)],
-            p.on_primary,
-            2.,
+            &[(17, 28), (22, 23), (26, 26), (31, 21), (34, 24)],
+            p.primary,
+            2.4,
         );
+        self.lines(x, y, &[(20, 14), (24, 17), (20, 19), (20, 14)], p.warm, 2.);
     }
-    fn lines(&self, x: i32, y: i32, data: &[(i32, i32)], c: u32, width: f32) {
+    pub fn lines(&self, x: i32, y: i32, data: &[(i32, i32)], c: u32, width: f32) {
         let points: Vec<_> = data
             .iter()
             .map(|(a, b)| gp::Point { X: x + a, Y: y + b })
@@ -433,28 +408,42 @@ impl<'a> Canvas<'a> {
                 line(&[(14, 6), (14, 8)]);
                 line(&[(10, 12), (10, 14)]);
             }
-            Sun => {
-                arc(6, 6, 8, 0., 360.);
-                for (a, b) in [
-                    (0, 1),
-                    (1, 0),
-                    (0, -1),
-                    (-1, 0),
-                    (1, 1),
-                    (-1, 1),
-                    (1, -1),
-                    (-1, -1),
-                ] {
-                    let k = if a * b == 0 { 7 } else { 5 };
-                    line(&[
-                        (10 + a * k, 10 + b * k),
-                        (10 + a * (k + 2), 10 + b * (k + 2)),
-                    ]);
+            Paint => {
+                arc(2, 2, 16, 67., 301.);
+                line(&[(18, 11), (15, 12), (12, 12), (12, 14), (14, 16), (13, 17)]);
+                for (a, b) in [(5, 9), (8, 5), (12, 6), (7, 12)] {
+                    self.dot(x + a, y + b, 2, c);
                 }
             }
-            Moon => {
-                arc(2, 2, 16, 16., 238.);
-                line(&[(8, 2), (7, 6), (8, 9), (11, 12), (14, 13), (18, 12)]);
+            List => {
+                for k in [5, 10, 15] {
+                    line(&[(7, k), (17, k)]);
+                    self.dot(x + 2, y + k - 1, 2, c);
+                }
+            }
+            Grid => {
+                for a in [3, 11] {
+                    for b in [3, 11] {
+                        draw(a, b, 6, 6, 2);
+                    }
+                }
+            }
+            Movie => {
+                draw(2, 3, 16, 14, 3);
+                line(&[(8, 7), (13, 10), (8, 13), (8, 7)]);
+            }
+            Trash => {
+                line(&[(5, 6), (6, 17), (14, 17), (15, 6)]);
+                line(&[(3, 5), (17, 5)]);
+                line(&[(8, 2), (12, 2)]);
+                for a in [9, 11] {
+                    line(&[(a, 8), (a, 14)]);
+                }
+            }
+            Pause => {
+                for a in [5, 12] {
+                    self.box_(r(x + a, y + 3, 4, 14), 2, c);
+                }
             }
             Play => {
                 let pts = [
@@ -491,10 +480,7 @@ impl<'a> Canvas<'a> {
             }
             Left => line(&[(12, 5), (7, 10), (12, 15)]),
             Right => line(&[(8, 5), (13, 10), (8, 15)]),
-            Back => {
-                line(&[(9, 4), (3, 10), (9, 16)]);
-                line(&[(3, 10), (17, 10)]);
-            }
+
             Up => line(&[(5, 12), (10, 7), (15, 12)]),
             Down => line(&[(5, 8), (10, 13), (15, 8)]),
             Close => {
@@ -536,8 +522,12 @@ pub enum Icon {
     Remove,
     Sync,
     Lock,
-    Sun,
-    Moon,
+    Paint,
+    List,
+    Grid,
+    Movie,
+    Trash,
+    Pause,
     Play,
     Stop,
     Monitor,
@@ -547,7 +537,7 @@ pub enum Icon {
     Right,
     Up,
     Down,
-    Back,
+
     Close,
     Check,
     Zoom,

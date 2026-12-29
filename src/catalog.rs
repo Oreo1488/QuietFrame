@@ -107,7 +107,9 @@ mod tests {
         loop {
             rx.recv_timeout(Duration::from_secs(5)).unwrap();
             if let Some(new) = scanner.take_latest() {
-                assert!(new.albums.is_empty() && new.photos.is_empty());
+                assert!(
+                    new.albums.iter().all(|album| album.files.is_empty()) && new.photos.is_empty()
+                );
                 break;
             }
         }

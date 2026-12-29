@@ -45,6 +45,7 @@ pub enum Status {
 }
 enum Event {
     Configure(Option<Box<Settings>>),
+    Timing(u64, u64),
     Lock(bool),
     Disconnected(bool),
     DisplayOff(bool),
@@ -140,6 +141,11 @@ impl Wallpaper {
             let _ = tx.send(Event::Configure(cfg.map(|v| Box::new(v.clone()))));
         }
     }
+    pub fn timing(&self, cfg: &Settings) {
+        if let Some(tx) = EVENTS.get() {
+            let _ = tx.send(Event::Timing(cfg.ac, cfg.battery));
+        }
+    }
     pub fn next(&self) {
         if let Some(tx) = EVENTS.get() {
             let _ = tx.send(Event::Next);
@@ -180,7 +186,7 @@ struct Position {
     second: bool,
 }
 
-fn active_desktop() -> bool {
+pub(crate) fn active_desktop() -> bool {
     if let Ok(locked) = worker::locked() {
         return !locked;
     }
@@ -265,6 +271,12 @@ impl Player {
                 self.errors = 0;
                 self.low = false;
             }
+            Event::Timing(ac, battery) => {
+                if let Some(cfg) = &mut self.cfg {
+                    cfg.ac = ac;
+                    cfg.battery = battery;
+                }
+            }
             Event::Lock(v) => self.pause.locked = v,
             Event::Disconnected(v) => self.pause.disconnected = v,
             Event::DisplayOff(v) => self.pause.display_off = v,
@@ -313,7 +325,10 @@ fn run(rx: Receiver<Event>, report: impl Fn(Status)) {
             rx.recv().ok()
         };
         if let Some(event) = event {
+            // An interval edit restarts the countdown without advancing the queue.
+            let mut timing_only = true;
             for event in std::iter::once(event).chain(rx.try_iter()) {
+                timing_only &= matches!(event, Event::Timing(..));
                 if matches!(event, Event::Quit) {
                     return;
                 }
@@ -327,6 +342,16 @@ fn run(rx: Receiver<Event>, report: impl Fn(Status)) {
             } else if player.pause.active() {
                 status(Status::Paused);
                 None
+            } else if timing_only && player.photos.len() > 1 && !player.low && player.errors == 0 {
+                let source = if on_battery() {
+                    Supply::Battery
+                } else {
+                    Supply::Mains
+                };
+                player
+                    .cfg
+                    .as_ref()
+                    .map(|cfg| Duration::from_secs(cfg.interval(source)))
             } else {
                 Some(SETTLE)
             };

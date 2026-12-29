@@ -105,9 +105,13 @@ fn tray_desktop_slideshow() {
             .save(album.join(format!("{i}.png")))
             .unwrap();
     }
+    // Two photos via one folder, a duplicate selection and one outside it.
+    let separate = root.join("отдельное фото.png");
+    fs::rename(album.join("2.png"), &separate).unwrap();
     let config = DesktopSettings {
         enabled: true,
         photos: Settings {
+            files: vec![album.join("0.png"), separate],
             folders: vec![album],
             random: false,
             save_power: false,
@@ -168,6 +172,7 @@ fn tray_desktop_slideshow() {
             &wide[..wide.iter().position(|&v| v == 0).unwrap()],
         ))
     };
+    assert!(run.log().contains("из 3 •"), "Expected three unique photos");
     let first = read_path();
     assert_eq!(first, state.join("desktop-b.jpg"));
     run.until(|r| r.frames() >= 2);

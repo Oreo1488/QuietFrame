@@ -47,7 +47,11 @@ pub(crate) fn locked() -> Result<bool> {
         );
         let flags = if !p.is_null() && len as usize >= size_of::<WTSINFOEXW>() {
             let info = &*p.cast::<WTSINFOEXW>();
-            (info.Level == 1).then(|| info.Data.WTSInfoExLevel1.SessionFlags)
+            if info.Level == 1 {
+                Some(info.Data.WTSInfoExLevel1.SessionFlags)
+            } else {
+                None
+            }
         } else {
             None
         };

@@ -12,7 +12,6 @@ pub const READY: u32 = WM_APP + 20;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
-    Cover,
     Mini,
     Screen {
         w: u32,
@@ -37,8 +36,7 @@ fn decode(key: &Key) -> anyhow::Result<Bitmap> {
         ..Settings::default()
     };
     let (w, h) = match key.1 {
-        Kind::Mini => (116, 80),
-        Kind::Cover => (560, 260),
+        Kind::Mini => (258, 270),
         Kind::Screen {
             w,
             h,
@@ -71,7 +69,7 @@ pub struct Media {
     generation: u64,
     busy: bool,
     next: Option<Key>,
-    cache: VecDeque<(Key, Option<Bitmap>)>,
+    cache: VecDeque<(Key, Option<std::rc::Rc<Bitmap>>)>,
     request: Sender<(u64, Key)>,
     results: Receiver<Reply>,
 }
@@ -102,6 +100,7 @@ impl Media {
     }
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.next = None;
         self.generation += 1;
     }
     pub fn receive(&mut self) {
@@ -112,8 +111,8 @@ impl Media {
             }
             let quota = match key.1 {
                 Kind::Screen { .. } => 1,
-                Kind::Cover => 28,
-                Kind::Mini => 64,
+
+                Kind::Mini => 36,
             };
             let mut n = 0;
             self.cache.retain(|(k, _)| {
@@ -124,10 +123,10 @@ impl Media {
                     true
                 }
             });
-            self.cache.push_front((key, img));
+            self.cache.push_front((key, img.map(std::rc::Rc::new)));
         }
     }
-    pub fn get(&mut self, key: Key) -> Result<&Bitmap, &'static str> {
+    pub fn get(&mut self, key: Key) -> Result<std::rc::Rc<Bitmap>, &'static str> {
         if let Some(i) = self.cache.iter().position(|(k, _)| *k == key) {
             let item = self.cache.remove(i).unwrap();
             self.cache.push_front(item);
@@ -136,7 +135,7 @@ impl Media {
                 .front()
                 .unwrap()
                 .1
-                .as_ref()
+                .clone()
                 .ok_or("Не удалось открыть фото");
         }
         if !self.busy && self.next.is_none() {

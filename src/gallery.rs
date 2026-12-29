@@ -1,5 +1,6 @@
 // View selection never changes the set of photos shown by the lock worker.
-use crate::{Photo, Settings};
+use crate::{path_key, Photo, Settings};
+use std::collections::HashSet;
 #[derive(Default)]
 pub struct Album {
     pub files: Vec<usize>,
@@ -16,12 +17,31 @@ pub struct Gallery {
 }
 impl Gallery {
     pub fn reload(&mut self, cfg: &Settings, photos: &[Photo]) {
-        self.albums = (0..cfg.folders.len()).map(|_| Album::default()).collect();
+        // Folder albums, then explicit files, then a deduplicated combined album.
+        let loose = cfg.folders.len();
+        let all = loose + 1;
+        self.albums = (0..=all).map(|_| Album::default()).collect();
+        let explicit: HashSet<_> = cfg.files.iter().map(|path| path_key(path)).collect();
         for (i, photo) in photos.iter().enumerate() {
-            let album = &mut self.albums[photo.group];
-            album.files.push(i);
-            if !cfg.exclude.contains(&photo.path) {
-                album.included += 1;
+            let mut insert = |group: usize| {
+                let album = &mut self.albums[group];
+                album.files.push(i);
+                album.included += usize::from(!cfg.exclude.contains(&photo.path));
+            };
+            insert(all);
+            if photo.group < loose {
+                insert(photo.group);
+                for (j, root) in cfg.folders.iter().enumerate() {
+                    if j != photo.group
+                        && (photo.path.parent() == Some(root)
+                            || cfg.recursive && photo.path.starts_with(root))
+                    {
+                        insert(j);
+                    }
+                }
+            }
+            if explicit.contains(&path_key(&photo.path)) {
+                insert(loose);
             }
         }
         let folder = self.folder.filter(|&f| f < self.albums.len());
@@ -56,10 +76,21 @@ impl Gallery {
     }
     pub fn set_included(&mut self, idx: usize, photos: &[Photo], cfg: &mut Settings, on: bool) {
         let photo = &photos[idx];
-        if on && cfg.exclude.remove(&photo.path) {
-            self.albums[photo.group].included += 1;
-        } else if !on && cfg.exclude.insert(photo.path.clone()) {
-            self.albums[photo.group].included -= 1;
+        let changed = if on {
+            cfg.exclude.remove(&photo.path)
+        } else {
+            cfg.exclude.insert(photo.path.clone())
+        };
+        if changed {
+            for album in &mut self.albums {
+                if album.files.binary_search(&idx).is_ok() {
+                    if on {
+                        album.included += 1;
+                    } else {
+                        album.included -= 1;
+                    }
+                }
+            }
         }
     }
 }
