@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest/download/QuietFrame-win64.zip"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Download for Windows</b></a> ·
   <a href="docs/GUIDE.en.md">User guide</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="README.md">Русский</a>
@@ -29,9 +29,9 @@ Choose photos for the desktop and lock screen independently. Enable either slide
 
 ## Getting started
 
-1. Get **QuietFrame-win64.zip** from the [latest release](https://github.com/Oreo1488/QuietFrame/releases/latest). Extract the archive to a permanent local folder and run `QuietFrame.exe`. Rust is only needed to build from source.
-2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Click **Добавить папку** (Add folder) and check the photos to include. On first use the desktop copies the lock selection once. The two profiles then keep separate folders, selections, framing and timers.
-3. For the desktop, click **Включить** (Enable). Use **Следующее фото** or <kbd>F6</kbd> to skip a frame. Leave the app running in the tray.
+1. Get **QuietFrame-1.0.0-win64.zip** from the [latest release](https://github.com/Oreo1488/QuietFrame/releases/latest). Extract the archive to a permanent local folder and run `QuietFrame.exe`. Rust is only needed to build from source.
+2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Click **Добавить фото** (Add photos) or **Добавить папку** (Add folder) and check the photos to include. The two profiles then keep separate folders, selections, framing and timers.
+3. For the desktop, click **Включить** (Enable). Use the tray menu or <kbd>F6</kbd> in the main window to skip a frame. Leave the app running in the tray.
 4. For the lock screen choose **Блокировка → Фон Windows** and set the background to **Picture**. Click **Включить** in QuietFrame and confirm the scheduled task. Press <kbd>Win</kbd> + <kbd>L</kbd> to test.
 
 > [!IMPORTANT]
@@ -39,7 +39,7 @@ Choose photos for the desktop and lock screen independently. Enable either slide
 
 ## Features
 
-- **Selection.** Add local JPG, PNG, BMP and WebP files by folder. Include subfolders, shuffle photos and resume the queue across lock sessions.
+- **Selection.** Add local JPG, PNG, BMP and WebP files individually or by folder. Include subfolders, shuffle photos and resume the queue across lock sessions.
 - **Framing.** Preview smart framing, fill, fit or a blurred background using the aspect ratio of the primary screen.
 - **Timing.** Start at 5 seconds, then choose 5–3600 seconds independently for AC and battery. An optional single-frame mode saves power at 15% charge or below.
 - **Tray.** Closing the window hides it. Left-click the icon to reopen it or right-click for controls. To start desktop playback after reboot, tick **Запускать в трее при входе в Windows**. The scheduled lock slideshow runs independently.
