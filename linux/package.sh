@@ -2,8 +2,9 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 name=QuietFrame-Omarchy
-archive="$name-x86_64.tar.gz"
-mkdir -p dist
+archive="${QF_ARCHIVE:-$name-x86_64.tar.gz}"
+dist="${QF_DIST:-dist}"
+mkdir -p "$dist"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 dest="$out/$name"
@@ -12,7 +13,7 @@ install -m 755 target/release/quietframe target/release/quietframe-frame install
 install -m 644 README.md ../LICENSE ../docs/images/quietframe.svg "$dest/"
 install -m 644 docs/*.png ../docs/images/CREDITS.md "$dest/docs/"
 python3 notices.py >"$dest/THIRD-PARTY-NOTICES.txt"
-tar -C "$out" -czf "dist/$archive" "$name"
-cd dist
+tar -C "$out" -czf "$dist/$archive" "$name"
+cd "$dist"
 sha256sum "$archive" >SHA256SUMS.txt
 sha256sum -c SHA256SUMS.txt

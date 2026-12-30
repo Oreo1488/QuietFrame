@@ -1,76 +1,66 @@
 <p align="center">
-  <img src="docs/images/quietframe.svg" alt="" width="76">
+  <img src="docs/images/quietframe.svg" alt="" width="80">
 </p>
-<h1 align="center">QuietFrame</h1>
-<p align="center"><b>Слайд-шоу для рабочего стола и экрана блокировки Omarchy</b> · Linux x86_64 · Hyprland + Hyprlock</p>
+<h1 align="center">QuietFrame для Omarchy</h1>
+<p align="center"><b>Слайд-шоу из локальных фотографий для рабочего стола Hyprland и экрана блокировки Hyprlock</b></p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/linux-v0.8.0-beta.1/QuietFrame-Omarchy-x86_64.tar.gz"><b>Скачать Linux-бету</b></a> ·
-  <a href="linux/README.md">Установка и настройка</a> ·
-  <a href="https://github.com/Oreo1488/QuietFrame/tree/main">Версия для Windows 11</a>
-</p>
-
-[![QuietFrame • Omarchy](linux/docs/folders.png)](linux/README.md)
-
-## Версия для Windows 11
-
-<p align="center"><b>Ваши фотографии на экране блокировки Windows 11</b></p>
-
-<p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=176856&amp;label=QuietFrame"></a>
-  <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows_11-x64-2164b4">
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/tag/linux-v1.0.0-beta.1"><img alt="1.0.0-beta.1" src="https://img.shields.io/badge/Omarchy-1.0.0--beta.1-99483e"></a>
+  <img alt="Linux x86_64" src="https://img.shields.io/badge/Linux-x86__64-275f58">
   <img alt="Rust 1.88" src="https://img.shields.io/badge/Rust-1.88-b65027?logo=rust">
-  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?label=Windows%20x64"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/linux.yml?query=branch%3Alinux%2Fomarchy"><img alt="Linux build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/linux.yml?branch=linux%2Fomarchy&amp;label=Omarchy"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-455667"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest/download/QuietFrame-win64.zip"><b>Скачать ZIP для Windows</b></a> ·
-  <a href="docs/GUIDE.ru.md">Руководство</a> ·
-  <a href="CHANGELOG.md">История версий</a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/QuietFrame-1.0.0-beta.1-Omarchy-x86_64.tar.gz"><b>Скачать для Linux x86_64</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/SHA256SUMS.txt">SHA-256</a> ·
+  <a href="linux/README.md">Руководство</a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/tree/main">Windows 11</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-Нажмите <kbd>Win</kbd> + <kbd>L</kbd>, и QuietFrame начнёт показывать снимки из выбранных папок по одному, без коллажей. При разблокировке показ завершится. Фотографии обрабатываются на компьютере.
+Соберите один альбом для рабочего стола и другой для экрана блокировки. Для каждого можно отдельно выбрать фотографии, кадрирование, порядок и время показа. QuietFrame обрабатывает снимки на компьютере и оставляет оригиналы на месте.
 
-[![Тёмная тема. Выбор фотографий в папке и предпросмотр кадра](docs/images/preview.jpg)](docs/images/preview.jpg)
+[![Сетка фотографий и предпросмотр обоев в тёмной теме](linux/docs/folders.png)](linux/docs/folders.png)
 
-| [Мои папки](docs/images/folders.jpg) | [Интервал и питание](docs/images/power.jpg) |
+| Список и предпросмотр | Цвет и тема |
 |:---:|:---:|
-| [![Карточки папок в бежевой теме](docs/images/folders.jpg)](docs/images/folders.jpg) | [![Отдельное время для сети и батареи](docs/images/power.jpg)](docs/images/power.jpg) |
+| [![Бежевая тема со списком файлов](linux/docs/preview.png)](linux/docs/preview.png) | [![Выбор оттенка и палитра интерфейса](docs/images/omarchy-palette.png)](docs/images/omarchy-palette.png) |
 
-## Первый запуск
+## Что нового в 1.0.0-beta.1
 
-1. Скачайте **QuietFrame-win64.zip** из [последнего релиза](https://github.com/Oreo1488/QuietFrame/releases/latest). Распакуйте в постоянную локальную папку и запустите `QuietFrame.exe`. Устанавливать Rust не нужно.
-2. Нажмите **Добавить папку**. Выберите несколько снимков и снимите галочки с тех, которые хотите пропустить.
-3. Нажмите **Экран блокировки**. В открывшихся параметрах Windows выберите фон **Фото**.
-4. Вернитесь в QuietFrame, нажмите **Включить** и подтвердите создание задания в Планировщике Windows. Заблокируйте компьютер на 20–30 секунд для проверки.
+- **Галерея.** Добавляйте целые папки и отдельные фото из разных мест. Можно перетаскивать файлы в окно. Снимок, добавленный двумя способами, попадёт в очередь один раз.
+- **Переходы.** В меню **Показ** справа вверху выберите **Плавно**, **Размытие** или **Сразу** для рабочего стола и предпросмотра. Анимациями экрана блокировки управляет Hyprlock.
+- **Таймер.** Нажмите **5 с** под снимком и задайте интервал от 5 секунд до часа отдельно для сети и батареи. При заряде 15% и ниже можно ставить показ на паузу.
+- **Оформление.** В интерфейсе в стиле Material 3 Expressive доступны системная, тёмная, бежевая и AMOLED-темы. Выберите цвет ползунком или нажмите на один из шести образцов. QuietFrame подберёт оттенки для кнопок, выделения и панелей.
+- **Журнал.** Кнопка **Копировать файл** или <kbd>Ctrl</kbd> + <kbd>C</kbd> в журнале копирует `journal.log`. Перед отправкой проверьте, нет ли в нём личных путей.
 
-> [!IMPORTANT]
-> Фотографии видны до ввода пароля. После отключения показа последний кадр останется фоном, пока вы не смените его в параметрах Windows.
+## Установка в Omarchy
 
-## Настройка показа
+Нужны Hyprland и `gtk3`. Для рабочего стола установите `gtk-layer-shell`. Для блокировки потребуется Hyprlock с поддержкой `background.reload_cmd` и стандартным файлом `~/.config/hypr/hyprlock.conf` с одним общим фоном.
 
-- **Подборка.** Добавляйте локальные папки с JPG, PNG, BMP или WebP. Можно включить подпапки и перемешивание. Очередь сохраняется между блокировками.
-- **Кадрирование.** Выберите «Умный», «Заполнение», «Вписать» или «Размытие». Предпросмотр учитывает пропорции основного экрана.
-- **Питание.** По умолчанию кадр меняется каждые 5 секунд. Для сети и батареи можно отдельно задать 5–3600 секунд. При заряде до 15% включительно доступен режим одного кадра.
-- **Трей.** Крестик скрывает окно. Левый щелчок по значку возвращает его, правый открывает меню. Запуск значка при входе в Windows включается отдельно. Для показа достаточно задания Планировщика.
+При обновлении сначала завершите QuietFrame через трей. Сохраните [архив](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/QuietFrame-1.0.0-beta.1-Omarchy-x86_64.tar.gz) и [SHA256SUMS.txt](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/SHA256SUMS.txt) в одну папку. Откройте в ней терминал и выполните команды без `sudo`.
 
-## Что зависит от Windows
-
-QuietFrame рассчитан на Windows 11 x64, включая Home. Сеанс должен быть заблокирован. После сна показ может продолжиться, если сеанс остался заблокированным. До первого входа в систему и при открытии крышки без блокировки показ не запускается. Переходы и фактическое время обновления фона контролирует Windows.
-
-Сборка без цифровой подписи. [В руководстве](docs/GUIDE.ru.md) описаны проверка файла, обновление, диагностика и удаление.
-
-## Разработка
-
-Для сборки нужны Rust 1.88+, MSVC Build Tools и Windows SDK. Выполните следующие команды в Developer PowerShell для Windows x64.
-
-```powershell
-cargo test --locked
-cargo build --release --locked
+```bash
+sha256sum -c SHA256SUMS.txt &&
+tar -xzf QuietFrame-1.0.0-beta.1-Omarchy-x86_64.tar.gz &&
+cd QuietFrame-Omarchy &&
+./install.sh &&
+~/.local/bin/quietframe --desktop
 ```
 
-Готовая программа появится в `target\release\quietframe.exe`. См. [структуру проекта и выпуск версий](CONTRIBUTING.md) и [формы для сообщений об ошибках и предложений](https://github.com/Oreo1488/QuietFrame/issues/new/choose).
+## Первый показ
 
-Код распространяется по [лицензии MIT](LICENSE). [Лицензии зависимостей](THIRD-PARTY-NOTICES.txt) · [Фотографии в примерах](docs/images/CREDITS.md)
+1. Выберите **Рабочий стол** или **Блокировка**. Добавьте хотя бы два разных снимка. Поддерживаются JPEG, PNG, BMP и WebP.
+2. Отметьте фотографии галочками. Кнопка воспроизведения под снимком запускает предпросмотр. Чтобы сменить фон, нажмите **Включить** внизу справа.
+3. Для смены обоев оставьте приложение запущенным. <kbd>F6</kbd> в главном окне переключает обои сразу. Для автозапуска откройте таймер и отметьте **Запускать в трее при входе**. Для значка нужны модуль `tray` в Waybar и AppIndicator для GTK 3.
+
+> [!IMPORTANT]
+> Снимки для Hyprlock видны до ввода пароля. При включении этого режима QuietFrame сохраняет резервную копию конфигурации. После настройки Hyprlock может менять снимки и при закрытом приложении.
+
+Во время блокировки или отключения дисплеев показ на рабочем столе приостанавливается. На всех мониторах отображается один снимок. При отключении показа возвращаются обои текущей темы Omarchy.
+
+**Статус беты.** Оба перехода по таймеру проверены в виртуальном сеансе Wayland с Sway. Проверка блокировки и пробуждения на реальном ноутбуке с Omarchy ещё предстоит.
+
+[Установка, сборка и восстановление](linux/README.md) · [Описание выпуска](linux/RELEASE.md) · [Сообщить об ошибке](https://github.com/Oreo1488/QuietFrame/issues/new/choose) · [MIT](LICENSE) · [Фотографии в примерах](docs/images/CREDITS.md)

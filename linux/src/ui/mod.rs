@@ -1,6 +1,9 @@
+mod gallery;
 mod layer;
 mod media;
+mod panels;
 mod playback;
+mod theme;
 mod tray;
 use anyhow::Result;
 use gtk::{
@@ -18,7 +21,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-const PAGE: usize = 32;
+const PAGE: usize = 18;
 
 struct Ui {
     paths: Paths,
@@ -31,16 +34,18 @@ struct Ui {
     win: gtk::ApplicationWindow,
     css: gtk::CssProvider,
     stage: Panel,
-    drawer: Panel,
+    library: Panel,
+    headline: gtk::Label,
+    sub: gtk::Label,
+    look: Cell<theme::Look>,
+    preview_task: RefCell<Option<glib::JoinHandle<()>>>,
+    panel: Cell<bool>,
     message: gtk::Label,
     stat: gtk::Label,
     apply: gtk::Button,
     stop: gtk::Button,
     save: gtk::Button,
-    theme: gtk::Button,
-    tabs: Vec<gtk::Button>,
-    open_tab: Cell<usize>,
-    index: Cell<Option<usize>>,
+    index: Cell<gallery::Filter>,
     selection: Cell<usize>,
     photos: RefCell<Vec<Photo>>,
     ticket: Cell<u64>,
@@ -64,6 +69,18 @@ fn ellipsis(l: &gtk::Label) {
 fn button(text: &str, style: &str) -> gtk::Button {
     let b = gtk::Button::with_label(text);
     b.style_context().add_class(style);
+    b
+}
+fn nav(title: &str, icon: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.style_context().add_class("nav");
+    let row = section(H, 9, 0, "nav-row");
+    let img = gtk::Image::from_icon_name(Some(icon), gtk::IconSize::Button);
+    push(&row, &img, false);
+    let l = label(title, "nav-label");
+    ellipsis(&l);
+    push(&row, &l, true);
+    b.add(&row);
     b
 }
 fn section(axis: gtk::Orientation, space: i32, pad: u32, class: &str) -> Panel {
@@ -121,8 +138,8 @@ impl Ui {
     fn build(app: &gtk::Application, paths: Paths, prefs: Prefs) -> Rc<Self> {
         let win = gtk::ApplicationWindow::new(app);
         win.set_title("QuietFrame  •  Omarchy");
-        win.set_default_size(1160, 740);
-        win.set_size_request(860, 560);
+        win.set_default_size(1260, 778);
+        win.set_size_request(890, 540);
         win.set_widget_name("qf");
         win.set_icon_name(Some("quietframe"));
         let screen = gdk::Screen::default().unwrap();
@@ -139,69 +156,86 @@ impl Ui {
             &css,
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 10,
         );
-        let root = section(V, 12, 14, "root");
+        let root = section(H, 18, 15, "root");
         win.add(&root);
-        let top = section(H, 9, 10, "bar");
-        push(&root, &top, false);
+        let rail = section(V, 8, 0, "rail");
+        rail.set_width_request(178);
+        push(&root, &rail, false);
+        let logo = section(H, 9, 6, "logo");
         let icon = gtk::gdk_pixbuf::PixbufLoader::new();
-        icon.set_size(34, 34);
+        icon.set_size(39, 39);
         let _ = icon.write(include_bytes!("../../../docs/images/quietframe.svg"));
         let _ = icon.close();
-        let logo = gtk::Image::from_pixbuf(icon.pixbuf().as_ref());
-        push(&top, &logo, false);
-        let brand = label("QuietFrame", "brand");
-        brand.set_margin_end(3);
-        push(&top, &brand, false);
-        push(&top, &gtk::Separator::new(V), false);
+        push(
+            &logo,
+            &gtk::Image::from_pixbuf(icon.pixbuf().as_ref()),
+            false,
+        );
+        let brand = section(V, 1, 0, "brandbox");
+        push(&brand, &label("QuietFrame", "brand"), false);
+        push(&brand, &label("Omarchy   ·   1.0 β", "muted"), false);
+        push(&logo, &brand, true);
+        logo.set_margin_bottom(15);
+        push(&rail, &logo, false);
         let targets = [
-            button("Блокировка", "target"),
-            button("Рабочий стол", "target"),
+            nav("Блокировка", "system-lock-screen-symbolic"),
+            nav("Рабочий стол", "video-display-symbolic"),
         ];
-        let choice = section(H, 2, 0, "choice");
-        for item in &targets {
-            push(&choice, item, false);
-        }
-        push(&top, &choice, false);
-        let add = button("＋  Добавить папку", "raised");
-        push(&top, &add, false);
+        push(&rail, &targets[1], false);
+        push(&rail, &targets[0], false);
+        let head = section(H, 2, 5, "group");
+        head.set_margin_top(9);
+        push(&head, &label("Фотографии", "caption"), true);
         let refresh = button("↻", "plain");
-        refresh.set_tooltip_text(Some("Обновить папки (F5)"));
-        push(&top, &refresh, false);
-        let theme = button("", "raised");
-        let apply = button("", "action");
-        let stop = button("Отключить", "danger");
-        top.pack_end(&apply, false, false, 0);
-        top.pack_end(&stop, false, false, 0);
-        let save = button("Сохранить", "plain");
-        save.set_tooltip_text(Some("Сохранить настройки без включения показа"));
-        top.pack_end(&save, false, false, 0);
-        top.pack_end(&theme, false, false, 0);
-        let stage = section(V, 11, 0, "stage");
-        push(&root, &stage, true);
-        let bottom = section(V, 5, 9, "bar");
-        push(&root, &bottom, false);
-        let drawer = section(V, 8, 0, "drawer");
-        push(&bottom, &drawer, false);
-        let bar = section(H, 6, 0, "tabs");
-        push(&bottom, &bar, false);
-        let tabs = ["Показ", "Интервал и питание", "Журнал"]
-            .map(|text| button(text, "tab"))
-            .to_vec();
-        for t in &tabs {
-            push(&bar, t, false);
+        refresh.set_tooltip_text(Some("Обновить подборку (F5)"));
+        push(&head, &refresh, false);
+        push(&rail, &head, false);
+        let library = section(V, 4, 0, "sources");
+        push(&rail, &scroll(&library), true);
+        let appearance = nav("Оформление", "applications-graphics-symbolic");
+        push(&rail, &appearance, false);
+        let app_body = section(V, 12, 0, "body");
+        push(&root, &app_body, true);
+        let top = section(H, 8, 2, "top");
+        push(&app_body, &top, false);
+        let heading = section(V, 3, 2, "heading-box");
+        let headline = label("Моя подборка", "heading");
+        ellipsis(&headline);
+        let sub = label("", "muted");
+        ellipsis(&sub);
+        push(&heading, &headline, false);
+        push(&heading, &sub, false);
+        push(&top, &heading, true);
+        let add = button("＋  Добавить папку", "raised");
+        let files = button("＋  Добавить фото", "secondary");
+        let settings = button("Показ", "action");
+        for b in [&add, &files, &settings] {
+            b.set_valign(gtk::Align::Center);
+            push(&top, b, false);
         }
-        let next = button("Следующее фото  ›", "raised");
-        next.set_tooltip_text(Some("Сменить обои (F6)"));
+        let stage = section(V, 8, 0, "stage");
+        push(&app_body, &stage, true);
+        let bar = section(H, 6, 0, "bar");
+        push(&app_body, &bar, false);
+        let log = button("Журнал", "plain");
+        push(&bar, &log, false);
+        let next = button("Далее  ›", "raised");
+        next.set_tooltip_text(Some("Следующие обои рабочего стола (F6)"));
         push(&bar, &next, false);
         let message = label("", "note");
         ellipsis(&message);
-        message.set_xalign(1.);
-        message.set_margin_end(8);
         push(&bar, &message, true);
-        push(&bar, &gtk::Separator::new(V), false);
         let stat = label("", "muted");
-        stat.set_margin_start(8);
+        stat.set_margin_end(4);
         push(&bar, &stat, false);
+        let apply = button("Включить", "action");
+        let stop = button("Отключить", "danger");
+        let save = button("Сохранить", "plain");
+        save.set_tooltip_text(Some("Сохранить подборку без запуска показа"));
+        for b in [&save, &stop, &apply] {
+            push(&bar, b, false);
+        }
+        let look = theme::Look::load(&paths, prefs.photos.beige);
         let u = Rc::new(Ui {
             paths,
             desktop: Cell::new(false),
@@ -213,16 +247,18 @@ impl Ui {
             win,
             css,
             stage,
-            drawer,
+            library,
+            headline,
+            sub,
+            look: Cell::new(look),
+            preview_task: RefCell::default(),
+            panel: Cell::new(false),
             message,
             stat,
             apply,
             stop,
             save,
-            theme,
-            tabs,
-            open_tab: Cell::new(0),
-            index: Cell::new(None),
+            index: Cell::new(gallery::Filter::All),
             selection: Cell::new(0),
             photos: RefCell::new(vec![]),
             ticket: Cell::new(0),
@@ -235,7 +271,26 @@ impl Ui {
         });
         u.palette();
         u.status();
-        connect(&add, &u, Self::add);
+        connect(&add, &u, |s| s.choose(true));
+        connect(&files, &u, |s| s.choose(false));
+        connect(&appearance, &u, |s| s.tab(4));
+        connect(&settings, &u, |s| s.tab(1));
+        connect(&log, &u, |s| s.tab(3));
+        u.drop_target();
+        if let Some(settings) = gtk::Settings::default() {
+            let weak = Rc::downgrade(&u);
+            let theme_ui = weak.clone();
+            settings.connect_gtk_application_prefer_dark_theme_notify(move |_| {
+                if let Some(ui) = theme_ui.upgrade() {
+                    ui.palette();
+                }
+            });
+            settings.connect_gtk_theme_name_notify(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.palette();
+                }
+            });
+        }
         for (i, b) in u.targets.iter().enumerate() {
             connect(b, &u, move |s| {
                 if let Err(e) = s.select_target(i == 1) {
@@ -245,44 +300,21 @@ impl Ui {
         }
         connect(&u.next, &u, Self::skip_photo);
         connect(&refresh, &u, Self::refresh);
-        let weak = Rc::downgrade(&u);
-        add.set_tooltip_text(Some("Добавить папку"));
-        // Changing a button label requests another layout, even for identical text.
-        let last_layout = Cell::new(None);
-        u.win.connect_size_allocate(move |_, size| {
-            let width = size.width();
-            let layout = (width < 1070, width < 930, width < 1000);
-            if last_layout.replace(Some(layout)) == Some(layout) {
-                return;
-            }
-            brand.set_no_show_all(layout.0);
-            brand.set_visible(!layout.0);
-            add.set_label(if layout.1 {
-                "＋ Папка"
-            } else {
-                "＋  Добавить папку"
-            });
-            if let Some(s) = weak.upgrade() {
-                s.next.set_label(if layout.2 {
-                    "Далее  ›"
+        let compact = Cell::new(None);
+        u.win.connect_size_allocate(move |_, rect| {
+            let small = rect.width() < 1120;
+            if compact.replace(Some(small)) != Some(small) {
+                add.set_label(if small {
+                    "＋ Папка"
                 } else {
-                    "Следующее фото  ›"
+                    "＋  Добавить папку"
+                });
+                files.set_label(if small {
+                    "＋ Фото"
+                } else {
+                    "＋  Добавить фото"
                 });
             }
-        });
-        for (i, b) in u.tabs.iter().enumerate() {
-            connect(b, &u, move |s| {
-                s.tab(if s.open_tab.get() == i + 1 { 0 } else { i + 1 })
-            });
-        }
-        connect(&u.theme, &u, |s| {
-            let old = s.prefs.borrow().photos.beige;
-            s.prefs.borrow_mut().photos.beige = !old;
-            s.palette();
-            let _ = fs::write(
-                s.paths.config.join("theme"),
-                if old { "dark" } else { "beige" },
-            );
         });
         connect(&u.apply, &u, |s| s.change(true));
         connect(&u.save, &u, |s| {
@@ -319,11 +351,15 @@ impl Ui {
                         s.expanded.set(false);
                         s.show();
                     }
-                    ESCAPE if s.open_tab.get() != 0 => s.tab(0),
-                    ESCAPE if s.index.get().is_some() => {
-                        s.index.set(None);
-                        s.show();
+                    ESCAPE => {
+                        s.stop_preview();
+                        s.filter(gallery::Filter::All);
                     }
+                    gdk::keys::constants::Left => s.move_photo(false, false),
+                    gdk::keys::constants::Right => s.move_photo(true, false),
+                    gdk::keys::constants::t => s.tab(2),
+                    gdk::keys::constants::o => s.choose(false),
+                    gdk::keys::constants::p => s.toggle_preview(),
                     F5 => s.refresh(),
                     F6 => s.skip_photo(),
                     _ => return glib::Propagation::Proceed,
@@ -333,38 +369,6 @@ impl Ui {
             glib::Propagation::Proceed
         });
         u
-    }
-    fn palette(&self) {
-        let beige = self.prefs.borrow().photos.beige;
-        self.theme.set_label(if beige {
-            "☾  Тёмная"
-        } else {
-            "☀  Бежевая"
-        });
-        let colors = if beige {
-            [
-                "#e9decc", "#f5ecdb", "#ede2d0", "#302b25", "#716352", "#d6c6ad", "#116354",
-                "#196958", "#d4e1cd", "#a4422c",
-            ]
-        } else {
-            [
-                "#16191e", "#21252c", "#2b3039", "#eff3f8", "#abb6c6", "#353c46", "#7abfff",
-                "#236cac", "#243f58", "#ff998e",
-            ]
-        };
-        let mut sheet = String::new();
-        for (name, v) in [
-            "bg", "layer", "raised", "fg", "dim", "edge", "accent", "primary", "tint", "danger",
-        ]
-        .iter()
-        .zip(colors)
-        {
-            sheet.push_str(&format!("@define-color {name} {v};\n"));
-        }
-        sheet.push_str(include_str!("style.css"));
-        if let Err(e) = self.css.load_from_data(sheet.as_bytes()) {
-            eprintln!("{e}");
-        }
     }
     fn note(&self, text: &str) {
         self.message.set_text(text);
@@ -424,25 +428,38 @@ impl Ui {
         self.apply.set_label(if enabled {
             "Применить"
         } else {
-            "▶  Включить"
+            "Включить"
         });
         self.apply
             .set_sensitive(!self.scanning.get() && !self.busy.get());
         self.stop.set_sensitive(!self.busy.get());
+        let count = self
+            .photos
+            .borrow()
+            .iter()
+            .filter(|f| !self.prefs.borrow().photos.exclude.contains(&f.path))
+            .count();
+        self.sub.set_text(&format!(
+            "{}   ·   В показе {} из {}",
+            if desktop {
+                "Рабочий стол"
+            } else {
+                "Блокировка"
+            },
+            count,
+            self.photos.borrow().len()
+        ));
         if self.dirty.get() {
-            self.note("Есть несохранённые изменения");
+            self.note(if enabled {
+                "Нажмите «Применить»"
+            } else {
+                "Есть несохранённые изменения"
+            });
         } else {
             let p = self.prefs.borrow();
-            let photos = self.photos.borrow();
-            let count = photos
-                .iter()
-                .filter(|f| !p.photos.exclude.contains(&f.path))
-                .count();
             self.note(&format!(
-                "В показе  {count} из {}   ·   {} / {} с",
-                photos.len(),
-                p.photos.ac,
-                p.photos.battery
+                "Сеть {} с    ·    Батарея {} с",
+                p.photos.ac, p.photos.battery
             ));
         }
     }
@@ -533,45 +550,13 @@ impl Ui {
                         s.dialog(&format!("{e:#}"), false);
                     }
                 }
-                if s.open_tab.get() == 3 {
-                    s.tab(3);
-                }
             },
         );
     }
-    fn add(self: &Rc<Self>) {
-        let dialog = gtk::FileChooserNative::new(
-            Some("Выберите папку"),
-            Some(&self.win),
-            gtk::FileChooserAction::SelectFolder,
-            Some("Добавить"),
-            Some("Отмена"),
-        );
-        dialog.set_local_only(true);
-        if dialog.run() != gtk::ResponseType::Accept {
-            return;
-        }
-        let Some(path) = dialog.filename() else {
-            return;
-        };
-        if !quietframe::local(&path) || path.to_str().is_none() {
-            self.dialog("Выберите локальную папку без символических ссылок.", false);
-            return;
-        }
-        let mut p = self.prefs.borrow_mut();
-        let folders = &mut p.photos.folders;
-        let idx = folders.iter().position(|v| v == &path).unwrap_or_else(|| {
-            folders.push(path);
-            self.dirty.set(true);
-            folders.len() - 1
-        });
-        drop(p);
-        self.index.set(Some(idx));
-        self.rescan();
-    }
     fn rescan(self: &Rc<Self>) {
         self.scanning.set(true);
-        self.loader.cancel();
+        self.reset_preview();
+        clear(&self.library);
         self.status();
         self.note("Поиск фотографий…");
         self.expanded.set(false);
@@ -600,471 +585,6 @@ impl Ui {
             },
         );
     }
-    fn show(self: &Rc<Self>) {
-        if self.scanning.get() {
-            return;
-        }
-        self.loader.cancel();
-        clear(&self.stage);
-        if let Some(i) = self.index.get() {
-            self.album(i);
-        } else {
-            self.home();
-        }
-        self.stage.show_all();
-    }
-    fn home(self: &Rc<Self>) {
-        let heading = section(H, 12, 4, "row");
-        push(&heading, &label("Мои папки", "heading"), true);
-        let p = self.prefs.borrow();
-        let cfg = &p.photos;
-        let toggle = gtk::CheckButton::with_label("Перемешивать");
-        toggle.set_active(cfg.random);
-        let s = self.clone();
-        toggle.connect_toggled(move |b| {
-            s.prefs.borrow_mut().photos.random = b.is_active();
-            s.modified();
-        });
-        push(&heading, &toggle, false);
-        let recursive = gtk::CheckButton::with_label("Включать подпапки");
-        recursive.set_active(cfg.recursive);
-        let s = self.clone();
-        recursive.connect_toggled(move |b| {
-            s.prefs.borrow_mut().photos.recursive = b.is_active();
-            s.dirty.set(true);
-            s.rescan();
-        });
-        push(&heading, &recursive, false);
-        push(&self.stage, &heading, false);
-        if cfg.folders.is_empty() {
-            let blank = section(V, 14, 16, "sheet");
-            blank.set_halign(gtk::Align::Fill);
-            blank.set_valign(gtk::Align::Fill);
-            let center = section(V, 15, 5, "center");
-            center.set_valign(gtk::Align::Center);
-            center.set_halign(gtk::Align::Center);
-            let icon =
-                gtk::Image::from_icon_name(Some("folder-pictures-symbolic"), gtk::IconSize::Dialog);
-            icon.set_pixel_size(56);
-            push(&center, &icon, false);
-            for (title, kind) in [
-                ("Добавьте папку с фотографиями", "heading"),
-                (
-                    "Выберите снимки для показа на экране блокировки Omarchy.",
-                    "muted",
-                ),
-            ] {
-                let line = label(title, kind);
-                line.set_xalign(0.5);
-                push(&center, &line, false);
-            }
-            let btn = button("＋  Выбрать папку", "action");
-            btn.set_halign(gtk::Align::Center);
-            connect(&btn, self, Self::add);
-            push(&center, &btn, false);
-            push(&blank, &center, true);
-            push(&self.stage, &blank, true);
-            return;
-        }
-        let grid = gtk::Grid::new();
-        grid.set_column_homogeneous(true);
-        grid.set_column_spacing(12);
-        grid.set_row_spacing(12);
-        grid.set_valign(gtk::Align::Start);
-        let files = self.photos.borrow();
-        for (i, path) in cfg.folders.iter().enumerate() {
-            let card = gtk::Button::new();
-            card.style_context().add_class("card");
-            let inside = section(V, 0, 0, "inner");
-            let list = files.iter().filter(|f| f.group == i).collect::<Vec<_>>();
-            if let Some(photo) = list.first() {
-                let img = self
-                    .loader
-                    .image(photo.path.clone(), cfg, true, self.aspect);
-                img.set_height_request(145);
-                push(&inside, &img, false);
-            } else {
-                let empty = label("Нет доступных фото", "muted");
-                empty.set_xalign(0.5);
-                empty.set_height_request(145);
-                push(&inside, &empty, false);
-            }
-            let info = section(V, 4, 12, "info");
-            let title = label(&name(path), "caption");
-            ellipsis(&title);
-            push(&info, &title, false);
-            let n = list
-                .iter()
-                .filter(|f| !cfg.exclude.contains(&f.path))
-                .count();
-            push(
-                &info,
-                &label(&format!("В показе  {n} из {}", list.len()), "muted"),
-                false,
-            );
-            push(&inside, &info, false);
-            card.add(&inside);
-            card.set_tooltip_text(path.to_str());
-            connect(&card, self, move |s| {
-                s.index.set(Some(i));
-                s.selection.set(0);
-                s.show();
-            });
-            grid.attach(&card, i as i32 % 3, i as i32 / 3, 1, 1);
-        }
-        let i = cfg.folders.len() as i32;
-        let add = button("＋  Добавить папку", "placeholder");
-        add.set_height_request(205);
-        connect(&add, self, Self::add);
-        grid.attach(&add, i % 3, i / 3, 1, 1);
-        push(&self.stage, &scroll(&grid), true);
-    }
-
-    fn album(self: &Rc<Self>, index: usize) {
-        let p = self.prefs.borrow();
-        let path = &p.photos.folders[index];
-        let files = self.photos.borrow();
-        let list = files
-            .iter()
-            .filter(|f| f.group == index)
-            .collect::<Vec<_>>();
-        let n = list.len();
-        let selected = self.selection.get().min(n.saturating_sub(1));
-        let big = self.expanded.get();
-        if !big {
-            let head = section(H, 12, 0, "info");
-            let back = button("‹  Папки", "raised");
-            connect(&back, self, |s| {
-                s.index.set(None);
-                s.show();
-            });
-            push(&head, &back, false);
-            let folder = label(&name(path), "heading");
-            ellipsis(&folder);
-            folder.set_tooltip_text(path.to_str());
-            push(&head, &folder, true);
-            let remove = button("Убрать папку", "danger");
-            connect(&remove, self, move |s| {
-                if !s.dialog("Убрать папку из показа? Файлы останутся на диске.", true)
-                {
-                    return;
-                }
-                s.prefs.borrow_mut().photos.folders.remove(index);
-                s.index.set(None);
-                s.dirty.set(true);
-                s.rescan();
-            });
-            push(&head, &remove, false);
-            push(&self.stage, &head, false);
-        }
-        if n == 0 {
-            let empty = label(
-                "Нет доступных фотографий. Проверьте папку и настройки подпапок.",
-                "muted",
-            );
-            empty.set_xalign(0.5);
-            push(&self.stage, &empty, true);
-            return;
-        }
-        let content = section(H, 12, 0, "content");
-        push(&self.stage, &content, true);
-        if !big {
-            let left = section(V, 6, 9, "sheet");
-            left.set_width_request(320);
-            let title = section(H, 3, 0, "headingbar");
-            push(&left, &title, false);
-            push(&title, &label(&format!("Фото  ·  {n}"), "caption"), true);
-            let all_on = list.iter().all(|f| !p.photos.exclude.contains(&f.path));
-            let all = button(
-                if all_on {
-                    "Снять все"
-                } else {
-                    "Выбрать все"
-                },
-                "raised",
-            );
-            push(&title, &all, false);
-            connect(&all, self, move |s| {
-                let mut p = s.prefs.borrow_mut();
-                for photo in s.photos.borrow().iter().filter(|f| f.group == index) {
-                    if all_on {
-                        p.photos.exclude.insert(photo.path.clone());
-                    } else {
-                        p.photos.exclude.remove(&photo.path);
-                    }
-                }
-                drop(p);
-                s.modified();
-                s.show();
-            });
-            let rows = section(V, 2, 0, "rows");
-            let start = selected / PAGE * PAGE;
-            for (i, f) in list.iter().enumerate().skip(start).take(PAGE) {
-                let row = section(H, 3, 1, if i == selected { "chosen" } else { "row" });
-                let ch = gtk::CheckButton::new();
-                ch.set_active(!p.photos.exclude.contains(&f.path));
-                let file = f.path.clone();
-                let s = self.clone();
-                ch.connect_toggled(move |cb| {
-                    let mut cfg = s.prefs.borrow_mut();
-                    if cb.is_active() {
-                        cfg.photos.exclude.remove(&file);
-                    } else {
-                        cfg.photos.exclude.insert(file.clone());
-                    }
-                    drop(cfg);
-                    s.modified();
-                });
-                push(&row, &ch, false);
-                let select = gtk::Button::new();
-                select.style_context().add_class("filename");
-                let line = section(V, 3, 0, "meta");
-                let nm = label(&name(&f.path), "caption");
-                ellipsis(&nm);
-                push(&line, &nm, false);
-                let meta = format!(
-                    "{}  ·  {:.1} МБ",
-                    f.path
-                        .extension()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_uppercase(),
-                    f.size as f64 / 1048576.
-                );
-                push(&line, &label(&meta, "muted"), false);
-                select.add(&line);
-                select.set_tooltip_text(f.path.to_str());
-                connect(&select, self, move |s| {
-                    s.selection.set(i);
-                    s.show();
-                });
-                push(&row, &select, true);
-                push(&rows, &row, false);
-            }
-            let sc = scroll(&rows);
-            push(&left, &sc, true);
-            let adj = sc.vadjustment();
-            let item = selected - start;
-            glib::idle_add_local_once(move || {
-                let y = (item as f64 * 54. - adj.page_size() * 0.4).max(0.);
-                adj.set_value(y);
-            });
-            if n > PAGE {
-                let pages = section(H, 5, 0, "pages");
-                let prev = button("‹", "raised");
-                let next = button("›", "raised");
-                prev.set_sensitive(start > 0);
-                next.set_sensitive(start + PAGE < n);
-                connect(&prev, self, move |s| {
-                    s.selection.set(start.saturating_sub(PAGE));
-                    s.show()
-                });
-                connect(&next, self, move |s| {
-                    s.selection.set(start + PAGE);
-                    s.show()
-                });
-                push(&pages, &prev, false);
-                let l = label(
-                    &format!("{} / {}", start / PAGE + 1, n.div_ceil(PAGE)),
-                    "muted",
-                );
-                l.set_xalign(0.5);
-                push(&pages, &l, true);
-                push(&pages, &next, false);
-                push(&left, &pages, false);
-            }
-            push(&content, &left, false);
-        }
-        let right = section(V, 7, 10, "sheet");
-        push(&content, &right, true);
-        let head = section(H, 8, 0, "preview-title");
-        push(&head, &label("Предпросмотр", "caption"), true);
-        push(
-            &head,
-            &label(&format!("{} / {n}", selected + 1), "muted"),
-            false,
-        );
-        let zoom = button(
-            if big {
-                "Свернуть"
-            } else {
-                "Развернуть"
-            },
-            "raised",
-        );
-        connect(&zoom, self, |s| {
-            s.expanded.set(!s.expanded.get());
-            s.show()
-        });
-        push(&head, &zoom, false);
-        push(&right, &head, false);
-        let pic = list[selected];
-        let view = self
-            .loader
-            .image(pic.path.clone(), &p.photos, false, self.aspect);
-        push(&right, &view, true);
-        let footer = section(H, 7, 0, "photo-footer");
-        let file = label(&name(&pic.path), "caption");
-        ellipsis(&file);
-        push(&footer, &file, true);
-        for (title, target) in [("‹", (selected + n - 1) % n), ("›", (selected + 1) % n)] {
-            let b = button(title, "raised");
-            connect(&b, self, move |s| {
-                s.selection.set(target);
-                s.show()
-            });
-            push(&footer, &b, false);
-        }
-        push(&right, &footer, false);
-    }
-    fn tab(self: &Rc<Self>, id: usize) {
-        clear(&self.drawer);
-        self.open_tab.set(id);
-        for (i, t) in self.tabs.iter().enumerate() {
-            if i + 1 == id {
-                t.style_context().add_class("selected")
-            } else {
-                t.style_context().remove_class("selected")
-            }
-        }
-        let p = self.prefs.borrow();
-        let cfg = &p.photos;
-        let row = section(H, 10, 5, "option");
-        match id {
-            1 => {
-                let mode = gtk::ComboBoxText::new();
-                for text in MODES {
-                    mode.append_text(text);
-                }
-                mode.set_active(Some(cfg.mode as u32));
-                let s = self.clone();
-                mode.connect_changed(move |m| {
-                    s.prefs.borrow_mut().photos.mode = m.active().unwrap_or(0) as usize;
-                    s.modified();
-                    s.show();
-                });
-                push(&row, &label("Кадр", "caption"), false);
-                push(&row, &mode, false);
-                for (title, val, max, step) in [
-                    ("Затемнение, %", cfg.dark, 80., 5.),
-                    ("Размытие", cfg.blur, 25., 1.),
-                ] {
-                    let spin =
-                        gtk::SpinButton::with_range(if max == 80. { 0. } else { 1. }, max, step);
-                    spin.set_value(val as f64);
-                    spin.set_width_chars(3);
-                    let s = self.clone();
-                    spin.connect_value_changed(move |sp| {
-                        let mut p = s.prefs.borrow_mut();
-                        let val = sp.value_as_int() as u8;
-                        if max == 80. {
-                            p.photos.dark = val;
-                        } else {
-                            p.photos.blur = val;
-                        }
-                        drop(p);
-                        s.modified();
-                        if s.index.get().is_some() {
-                            s.show();
-                        }
-                    });
-                    push(&row, &label(title, "muted"), false);
-                    push(&row, &spin, false);
-                }
-                let smooth = gtk::CheckButton::with_label("Плавная смена");
-                smooth.set_active(p.smooth);
-                smooth.set_tooltip_text(Some(if self.desktop.get() {
-                    "Плавный переход между обоями за 0,36 с."
-                } else {
-                    "Использует общую настройку анимаций Hyprlock."
-                }));
-                let s = self.clone();
-                smooth.connect_toggled(move |b| {
-                    s.prefs.borrow_mut().smooth = b.is_active();
-                    s.modified();
-                });
-                push(&row, &smooth, false);
-            }
-            2 => {
-                for (title, secs, ac) in [
-                    ("От сети, с", cfg.ac, true),
-                    ("От батареи, с", cfg.battery, false),
-                ] {
-                    let spin = gtk::SpinButton::with_range(5., 3600., 1.);
-                    spin.set_value(secs as f64);
-                    spin.set_width_chars(4);
-                    let s = self.clone();
-                    spin.connect_value_changed(move |sp| {
-                        let seconds = sp.value_as_int() as u64;
-                        if ac {
-                            s.prefs.borrow_mut().photos.ac = seconds;
-                        } else {
-                            s.prefs.borrow_mut().photos.battery = seconds;
-                        }
-                        s.modified();
-                    });
-                    push(&row, &label(title, "caption"), false);
-                    push(&row, &spin, false);
-                }
-                let low = gtk::CheckButton::with_label("Один кадр при заряде ≤ 15%");
-                low.set_active(cfg.save_power);
-                let s = self.clone();
-                low.connect_toggled(move |b| {
-                    s.prefs.borrow_mut().photos.save_power = b.is_active();
-                    s.modified();
-                });
-                push(&row, &low, false);
-                if self.desktop.get() {
-                    let start = gtk::CheckButton::with_label("Запуск при входе");
-                    start.set_active(self.paths.startup_path().is_file());
-                    start
-                        .set_tooltip_text(Some("Запускать QuietFrame в трее через автозапуск XDG"));
-                    let s = self.clone();
-                    let updating = Cell::new(false);
-                    start.connect_toggled(move |b| {
-                        if updating.get() {
-                            return;
-                        }
-                        if let Err(e) = s.paths.startup(b.is_active()) {
-                            updating.set(true);
-                            b.set_active(!b.is_active());
-                            updating.set(false);
-                            s.dialog(&format!("{e:#}"), false);
-                        }
-                    });
-                    push(&self.drawer, &start, false);
-                }
-            }
-            3 => {
-                let text =
-                    fs::read_to_string(self.paths.cache.join("journal.log")).unwrap_or_default();
-                let log = if text.trim().is_empty() {
-                    "Журнал пуст".to_owned()
-                } else {
-                    text.lines().rev().take(25).collect::<Vec<_>>().join("\n")
-                };
-                let l = label(&log, "muted");
-                l.set_selectable(true);
-                l.set_line_wrap(true);
-                l.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
-                l.set_width_chars(10);
-                l.set_yalign(0.);
-                let sc = scroll(&l);
-                sc.set_height_request(95);
-                push(&row, &sc, true);
-                let refresh = button("Обновить", "raised");
-                connect(&refresh, self, |s| s.tab(3));
-                push(&row, &refresh, false);
-            }
-            _ => return,
-        }
-        let close = button("×", "plain");
-        connect(&close, self, |s| s.tab(0));
-        row.pack_end(&close, false, false, 0);
-        push(&self.drawer, &row, false);
-        push(&self.drawer, &gtk::Separator::new(H), false);
-        self.drawer.show_all();
-    }
     fn restore(self: &Rc<Self>) {
         self.win.show_all();
         self.status();
@@ -1078,10 +598,7 @@ impl Ui {
 }
 
 pub fn run(paths: Paths, command: Option<&str>) -> Result<()> {
-    let mut prefs = paths.prefs()?;
-    if let Ok(theme) = fs::read_to_string(paths.config.join("theme")) {
-        prefs.photos.beige = theme == "beige";
-    }
+    let prefs = paths.prefs()?;
     let app = gtk::Application::new(
         Some("io.github.Oreo1488.QuietFrame"),
         gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE,
@@ -1132,7 +649,7 @@ pub fn run(paths: Paths, command: Option<&str>) -> Result<()> {
                 }
                 if has_tray {
                     s.win.hide();
-                    s.loader.cancel();
+                    s.reset_preview();
                     clear(&s.stage);
                     glib::Propagation::Stop
                 } else if s.can_quit() {

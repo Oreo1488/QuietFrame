@@ -69,7 +69,8 @@ impl Drop for Output {
 }
 
 #[derive(Default)]
-struct Images {
+pub(super) struct Images {
+    soft: Option<(cairo::ImageSurface, cairo::ImageSurface)>,
     previous: Option<cairo::ImageSurface>,
     current: Option<cairo::ImageSurface>,
     opacity: f64,
@@ -86,6 +87,99 @@ fn draw(ctx: &cairo::Context, img: &cairo::ImageSurface, w: f64, h: f64, alpha: 
         let _ = ctx.paint_with_alpha(alpha);
     }
     let _ = ctx.restore();
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Effect {
+    Instant,
+    Fade,
+    Blur,
+}
+
+impl Effect {
+    pub(super) fn new(smooth: bool, blur: bool, reduced: bool) -> Self {
+        if reduced
+            || !smooth
+            || gtk::Settings::default().is_some_and(|v| !v.is_gtk_enable_animations())
+        {
+            Self::Instant
+        } else if blur {
+            Self::Blur
+        } else {
+            Self::Fade
+        }
+    }
+}
+
+// Resample only twice per transition. Cairo interpolates the small surfaces
+// when drawing, avoiding a full-screen convolution on each animation tick.
+fn soften(img: &cairo::ImageSurface) -> Option<cairo::ImageSurface> {
+    let factor = (img.width().max(img.height()) / 112).max(2);
+    let (w, h) = (
+        (img.width() / factor).max(1),
+        (img.height() / factor).max(1),
+    );
+    let out = cairo::ImageSurface::create(cairo::Format::Rgb24, w, h).ok()?;
+    let cr = cairo::Context::new(&out).ok()?;
+    cr.scale(
+        w as f64 / img.width() as f64,
+        h as f64 / img.height() as f64,
+    );
+    cr.set_source_surface(img, 0., 0.).ok()?;
+    cr.source().set_filter(cairo::Filter::Good);
+    cr.paint().ok()?;
+    Some(out)
+}
+
+impl Images {
+    pub(super) fn start(&mut self, img: cairo::ImageSurface, effect: Effect) -> bool {
+        let old = self.current.replace(img);
+        self.previous = old.filter(|_| effect != Effect::Instant);
+        self.soft = if effect == Effect::Blur {
+            self.previous
+                .as_ref()
+                .and_then(|prev| Some((soften(prev)?, soften(self.current.as_ref()?)?)))
+        } else {
+            None
+        };
+        let animate = self.previous.is_some();
+        self.opacity = if animate { 0. } else { 1. };
+        animate
+    }
+    pub(super) fn tick(&mut self, start: Instant) -> bool {
+        let t =
+            (start.elapsed().as_secs_f64() / if self.soft.is_some() { 0.48 } else { 0.36 }).min(1.);
+        self.opacity = t * t * (3. - 2. * t);
+        if t >= 1. {
+            self.previous = None;
+            self.soft = None;
+        }
+        t < 1.
+    }
+    pub(super) fn paint(&self, ctx: &cairo::Context, w: f64, h: f64) {
+        let Some(cur) = &self.current else { return };
+        if let Some(prev) = &self.previous {
+            let a = self.opacity;
+            if let Some((p, c)) = &self.soft {
+                if a < 0.5 {
+                    draw(ctx, prev, w, h, 1.);
+                    draw(ctx, p, w, h, 2. * a);
+                } else {
+                    draw(ctx, c, w, h, 1.);
+                    draw(ctx, cur, w, h, 2. * a - 1.);
+                }
+                // Composite both softened frames at the midpoint.
+                if a < 0.5 {
+                    draw(ctx, c, w, h, a * 2. * a);
+                } else {
+                    draw(ctx, p, w, h, (1. - a) * 2. * (1. - a));
+                }
+                return;
+            }
+            draw(ctx, prev, w, h, 1.);
+        }
+        draw(ctx, cur, w, h, self.opacity);
+    }
 }
 
 impl Output {
@@ -126,13 +220,7 @@ impl Output {
                 f64::from(w.allocated_width()),
                 f64::from(w.allocated_height()),
             );
-            let imgs = images.borrow();
-            if let Some(prev) = &imgs.previous {
-                draw(ctx, prev, width, height, 1.);
-            }
-            if let Some(cur) = &imgs.current {
-                draw(ctx, cur, width, height, imgs.opacity);
-            }
+            images.borrow().paint(ctx, width, height);
             glib::Propagation::Stop
         });
         window.show_all();
@@ -174,18 +262,11 @@ impl Background {
         }
     }
 
-    pub fn show(&mut self, surface: cairo::ImageSurface, smooth: bool) {
+    pub fn show(&mut self, surface: cairo::ImageSurface, effect: Effect) {
         if let Some(task) = self.fade.take() {
             task.abort();
         }
-        let fade = {
-            let mut imgs = self.images.borrow_mut();
-            let old = imgs.current.replace(surface);
-            imgs.previous = if smooth { old } else { None };
-            let fade = imgs.previous.is_some();
-            imgs.opacity = if fade { 0. } else { 1. };
-            fade
-        };
+        let fade = self.images.borrow_mut().start(surface, effect);
         self.sync();
         for output in &self.outputs {
             output.window.queue_draw();
@@ -197,13 +278,11 @@ impl Background {
                 let start = Instant::now();
                 loop {
                     glib::timeout_future(Duration::from_millis(33)).await;
-                    let t = (start.elapsed().as_secs_f64() / 0.36).min(1.);
-                    imgs.borrow_mut().opacity = t * t * (3. - 2. * t);
+                    let running = imgs.borrow_mut().tick(start);
                     for w in windows.iter().filter_map(glib::WeakRef::upgrade) {
                         w.queue_draw();
                     }
-                    if t >= 1. {
-                        imgs.borrow_mut().previous = None;
+                    if !running {
                         break;
                     }
                 }

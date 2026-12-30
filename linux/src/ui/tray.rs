@@ -76,6 +76,14 @@ pub(super) fn install(ui: &Rc<Ui>, app: &gtk::Application) -> bool {
         });
         menu.append(&item);
     }
+    let copy = gtk::MenuItem::with_label("Копировать файл журнала");
+    let weak = Rc::downgrade(ui);
+    copy.connect_activate(move |_| {
+        if let Some(s) = weak.upgrade() {
+            s.copy_log();
+        }
+    });
+    menu.append(&copy);
     menu.append(&gtk::SeparatorMenuItem::new());
     let show = gtk::MenuItem::with_label("Рабочий стол…");
     let s = ui.clone();

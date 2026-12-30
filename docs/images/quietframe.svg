@@ -1,14 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="QuietFrame">
-  <defs>
-    <linearGradient id="sky" x2=".85" y2="1">
-      <stop stop-color="#48b4eb"/>
-      <stop offset="1" stop-color="#245bb2"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="92" height="92" rx="24" fill="url(#sky)"/>
-  <circle cx="35" cy="37" r="6" fill="#fff"/>
-  <g fill="none" stroke="white" stroke-width="5.8" stroke-linejoin="round">
-    <rect x="18" y="21" width="60" height="54" rx="10"/>
-    <path d="m18 62 17-15 12 10 15-18 16 17"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+<title>QuietFrame</title>
+<path fill="#ffa99b" d="M0 48C0 14 14 0 48 0s48 14 48 48-14 48-48 48S0 82 0 48Z"/>
+<path fill="#7b3024" opacity=".34" d="M14 33Q7 34 7 43v10q0 8 7 10Z"/>
+<path fill="#7b3024" opacity=".68" d="M26 26Q17 27 17 37v22q0 10 9 11Z"/>
+<rect x="29" y="19" width="56" height="58" rx="15" fill="#491d1b"/>
+<path fill="#ffb9a8" d="M34 60 45 48q3-3 6 0l6 6 10-12q3-3 6 0l7 8v12q0 10-10 10H44q-10 0-10-10Z"/>
+<path fill="#ffdf98" d="M43 30q0-3 3-2l12 7q3 2 0 4l-12 7q-3 1-3-2Z"/>
 </svg>

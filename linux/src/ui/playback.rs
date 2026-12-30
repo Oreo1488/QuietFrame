@@ -43,17 +43,16 @@ impl Ui {
         {
             return Ok(());
         }
-        let mut prefs = if desktop {
+        let prefs = if desktop {
             self.paths.first_desktop(&self.paths.prefs()?)?.prefs
         } else {
             self.paths.prefs()?
         };
-        prefs.photos.beige = self.prefs.borrow().photos.beige;
         self.prefs.replace(prefs);
         self.desktop.set(desktop);
         self.dirty.set(false);
-        self.index.set(None);
-        self.tab(0);
+        self.index.set(super::gallery::Filter::All);
+        self.reset_preview();
         if self.win.is_visible() {
             self.rescan();
         } else {
@@ -117,7 +116,7 @@ impl Ui {
         self.play.enabled.set(true);
         self.desktop_status("Подготовка обоев…");
         let weak = Rc::downgrade(self);
-        let smooth = prefs.smooth;
+        let style = (prefs.smooth, prefs.blur_transition);
         let paths = self.paths.clone();
         let mut seq = Sequence::new(&paths, prefs);
         let task = glib::spawn_future_local(async move {
@@ -167,7 +166,8 @@ impl Ui {
                             paths.log("Рабочий стол • не удалось создать поверхность");
                             return;
                         };
-                        ui.play.background.borrow_mut().show(surface, smooth);
+                        let effect = layer::Effect::new(style.0, style.1, ui.look.get().reduce);
+                        ui.play.background.borrow_mut().show(surface, effect);
                         if let Err(e) = seq.commit(&paths) {
                             paths.log(&format!("Рабочий стол • очередь • {e:#}"));
                         }

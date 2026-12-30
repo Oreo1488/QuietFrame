@@ -16,7 +16,9 @@ pub struct Gallery {
 }
 impl Gallery {
     pub fn reload(&mut self, cfg: &Settings, photos: &[Photo]) {
-        self.albums = (0..cfg.folders.len()).map(|_| Album::default()).collect();
+        self.albums = (0..cfg.folders.len() + usize::from(!cfg.files.is_empty()))
+            .map(|_| Album::default())
+            .collect();
         for (i, photo) in photos.iter().enumerate() {
             let album = &mut self.albums[photo.group];
             album.files.push(i);

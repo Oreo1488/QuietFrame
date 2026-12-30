@@ -31,10 +31,10 @@ HYPR
 chmod +x bin/hyprctl
 export PATH="$HOME/bin:$PATH"
 python3 - <<'PY'
-import json
+import json,os
 from pathlib import Path
-photos = dict(folders=[str(Path.home()/'photos')], random=False, timing_version=1, ac=5, battery=5)
-Path('.config/quietframe/desktop.json').write_text(json.dumps(dict(enabled=True, prefs=dict(photos=photos, smooth=True))))
+photos = dict(files=[str(f) for f in sorted((Path.home()/'photos').glob('*.png'))], random=False, timing_version=1, ac=5, battery=5)
+Path('.config/quietframe/desktop.json').write_text(json.dumps(dict(enabled=True, prefs=dict(photos=photos, smooth=True, blur_transition=os.getenv('QF_TEST_EFFECT','blur')=='blur'))))
 PY
 printf 'xwayland disable\noutput * mode 800x500\n' > config
 sway --config "$PWD/config" >sway.log 2>&1 &
@@ -69,9 +69,16 @@ wait_for() {
 }
 wait_for 'новый кадр' 1
 grim -t ppm first.ppm
+# Sample the compositor while the timer advances, before the final image.
+for i in {1..90}; do
+    if [[ $(grep -c 'новый кадр' .cache/quietframe/journal.log) == 2 ]]; then break; fi
+    sleep .05
+done
+sleep .13
+grim -t ppm transition.ppm
 wait_for 'новый кадр' 2
 grim -t ppm second.ppm
-[[ $(sha256sum before.ppm first.ppm second.ppm | cut -d' ' -f1 | sort -u | wc -l) == 3 ]]
+[[ $(sha256sum before.ppm first.ppm transition.ppm second.ppm | cut -d' ' -f1 | sort -u | wc -l) == 4 ]]
 touch off
 "$app" --next
 wait_for 'Пауза • дисплей' 1
@@ -103,5 +110,5 @@ cmp before.ppm after.ppm
 cmp original .config/hypr/hyprlock.conf
 [[ $(readlink .config/omarchy/current/background) == next-theme ]]
 cat .cache/quietframe/journal.log
-echo "Wayland wallpaper, DPMS pause, resume, manual advance, theme change and restore passed."
+echo "Wayland wallpaper, automatic ${QF_TEST_EFFECT:-blur} transition, DPMS pause, resume, manual advance, theme change and restore passed."
 SESSION

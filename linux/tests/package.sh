@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise only the extracted package inside a disposable profile.
 set -euo pipefail
-cd -- "$(dirname -- "$0")/../dist"
+cd -- "${QF_DIST:-$(dirname -- "$0")/../dist}"
 sha256sum --check SHA256SUMS.txt
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
@@ -22,7 +22,8 @@ input-field {
 }
 CONF
 cp "$root/before" "$conf"
-tar -C "$root" -xzf QuietFrame-Omarchy-x86_64.tar.gz
+archive=$(awk 'NR==1 {print $2}' SHA256SUMS.txt)
+tar -C "$root" -xzf "$archive"
 cd "$root/QuietFrame-Omarchy"
 cp docs/folders.png "$HOME/Фото/test.png"
 ./install.sh

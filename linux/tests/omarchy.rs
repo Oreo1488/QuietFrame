@@ -215,3 +215,62 @@ fn discharging_laptop_only() {
     fs::write(bat.join("status"), "Charging").unwrap();
     assert_eq!(player::battery(&p.0), None);
 }
+
+#[test]
+fn pinned_photos_mix_with_folders_without_duplicates_or_links() {
+    use quietframe::{gallery::Gallery, scan, Settings};
+    let profile = Profile::new();
+    profile.photo("один.png", [10, 20, 30]);
+    let root = profile.0.join("Фотографии");
+    let first = root.join("один.png");
+    let extra = profile.0.join("пейзаж.JPG");
+    fs::copy(&first, &extra).unwrap();
+    let link = profile.0.join("linked.jpg");
+    symlink(&extra, &link).unwrap();
+    let mut cfg = Settings {
+        folders: vec![root],
+        files: vec![
+            first.clone(),
+            extra.clone(),
+            first.clone(),
+            link,
+            profile.0.join("missing.jpg"),
+            profile.conf(),
+        ],
+        ..Default::default()
+    };
+    let found = scan(&cfg);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found.iter().find(|p| p.path == first).unwrap().group, 0);
+    let mut gallery = Gallery::default();
+    gallery.reload(&cfg, &found);
+    assert_eq!(gallery.albums.len(), 2);
+    cfg.folders.clear();
+    assert_eq!(scan(&cfg).len(), 2);
+    cfg.files.clear();
+    assert!(scan(&cfg).is_empty());
+    assert!(extra.is_file() && first.is_file());
+}
+#[test]
+fn individual_photo_lock_profile_and_legacy_settings() {
+    let profile = Profile::new();
+    profile.photo("выбранное.png", [220, 20, 70]);
+    profile.photo("личное.png", [1, 2, 3]);
+    let legacy: Prefs = serde_json::from_str(
+        r#"{"photos":{"folders":[],"ac":7,"timing_version":1},"smooth":true}"#,
+    )
+    .unwrap();
+    assert!(legacy.photos.files.is_empty() && legacy.smooth && !legacy.blur_transition);
+    assert_eq!(legacy.photos.ac, 7);
+    profile.ok(&["--enable", "Фотографии/выбранное.png"]);
+    let prefs: Prefs = serde_json::from_slice(
+        &fs::read(profile.0.join(".config/quietframe/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(prefs.photos.folders.is_empty());
+    assert_eq!(prefs.photos.files.len(), 1);
+    assert_eq!(quietframe::scan(&prefs.photos).len(), 1);
+    assert!(profile.tick().is_file());
+    profile.ok(&["--disable"]);
+    assert_eq!(fs::read_to_string(profile.conf()).unwrap(), CONF);
+}

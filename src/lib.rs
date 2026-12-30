@@ -17,6 +17,7 @@ use std::{
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub files: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub exclude: HashSet<PathBuf>,
     pub recursive: bool,
@@ -34,6 +35,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            files: vec![],
             folders: vec![],
             exclude: HashSet::new(),
             recursive: true,
@@ -116,28 +118,38 @@ fn remote_mounts() -> Vec<PathBuf> {
         .collect()
 }
 pub fn local(p: &Path) -> bool {
+    local_filter()(p)
+}
+/// Reuse one mount snapshot within a selection or scan. Playback rechecks
+/// paths against the current mount list before decoding a queued image.
+pub fn local_filter() -> impl Fn(&Path) -> bool {
     #[cfg(target_os = "linux")]
-    if !p.is_absolute()
-        || p.components().any(|v| v == std::path::Component::ParentDir)
-        || excluded_roots().iter().any(|root| p.starts_with(root))
-    {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
-        let Some(std::path::Component::Prefix(pre)) = p.components().next() else {
-            return false;
-        };
-        let (std::path::Prefix::Disk(c) | std::path::Prefix::VerbatimDisk(c)) = pre.kind() else {
-            return false;
-        };
-        if !p.is_absolute() || unsafe { GetDriveTypeW([c as u16, 58, 92, 0].as_ptr()) } != 3 {
+    let roots = excluded_roots();
+    move |p| {
+        #[cfg(target_os = "linux")]
+        if !p.is_absolute()
+            || p.components().any(|v| v == std::path::Component::ParentDir)
+            || roots.iter().any(|root| p.starts_with(root))
+        {
             return false;
         }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+            let Some(std::path::Component::Prefix(pre)) = p.components().next() else {
+                return false;
+            };
+            let (std::path::Prefix::Disk(c) | std::path::Prefix::VerbatimDisk(c)) = pre.kind()
+            else {
+                return false;
+            };
+            if !p.is_absolute() || unsafe { GetDriveTypeW([c as u16, 58, 92, 0].as_ptr()) } != 3 {
+                return false;
+            }
+        }
+        p.ancestors()
+            .all(|a| fs::symlink_metadata(a).is_ok_and(|m| regular(&m)))
     }
-    p.ancestors()
-        .all(|a| fs::symlink_metadata(a).is_ok_and(|m| regular(&m)))
 }
 #[derive(Debug, Clone)]
 pub struct Photo {
@@ -145,10 +157,28 @@ pub struct Photo {
     pub size: u64,
     pub group: usize,
 }
+pub fn supported(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "jpg" | "jpeg" | "bmp" | "png" | "webp"
+    )
+}
+
+fn photo_key(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return path.to_string_lossy().to_lowercase().into();
+    #[cfg(not(windows))]
+    path.to_owned()
+}
 pub fn scan(cfg: &Settings) -> Vec<Photo> {
     scan_while(cfg, || true).expect("unconditional scan")
 }
 fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
+    let local = local_filter();
     let mut photos = vec![];
     let mut known = HashSet::new();
     #[cfg(target_os = "linux")]
@@ -188,18 +218,7 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
                 if !md.is_file() {
                     continue;
                 }
-                let ext = path
-                    .extension()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_ascii_lowercase();
-                #[cfg(windows)]
-                let key = path.to_string_lossy().to_lowercase();
-                #[cfg(not(windows))]
-                let key = path.clone();
-                if matches!(ext.as_str(), "jpg" | "jpeg" | "bmp" | "png" | "webp")
-                    && known.insert(key)
-                {
+                if path.to_str().is_some() && supported(&path) && known.insert(photo_key(&path)) {
                     photos.push(Photo {
                         path,
                         size: md.len(),
@@ -211,6 +230,24 @@ fn scan_while(cfg: &Settings, active: impl Fn() -> bool) -> Option<Vec<Photo>> {
     }
     if !active() {
         return None;
+    }
+    // Folder membership takes precedence. A pinned photo still survives
+    // removing the folder, and never occurs twice in a playback queue.
+    for path in &cfg.files {
+        if !active() {
+            return None;
+        }
+        if supported(path) && !known.contains(&photo_key(path)) && local(path) {
+            if let Ok(md) = path.symlink_metadata() {
+                if md.is_file() && known.insert(photo_key(path)) {
+                    photos.push(Photo {
+                        path: path.clone(),
+                        size: md.len(),
+                        group: cfg.folders.len(),
+                    });
+                }
+            }
+        }
     }
     photos.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     active().then_some(photos)

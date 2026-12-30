@@ -26,12 +26,15 @@ pub struct Paths {
 pub struct Prefs {
     pub photos: Settings,
     pub smooth: bool,
+    #[serde(default)]
+    pub blur_transition: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
         Self {
             photos: Settings::default(),
             smooth: true,
+            blur_transition: false,
         }
     }
 }
@@ -75,6 +78,9 @@ impl Paths {
         prefs.photos.normalize_timing();
         prefs.photos.mode = prefs.photos.mode.min(3);
         Ok(prefs)
+    }
+    pub fn save_appearance(&self, look: &impl Serialize) -> Result<()> {
+        write_json(&self.config.join("appearance.json"), look)
     }
     pub fn save(&self, prefs: &Prefs) -> Result<()> {
         write_json(&self.config.join("settings.json"), prefs)
