@@ -1,8 +1,10 @@
-# QuietFrame 1.0.0-beta.1+fix.4 for Windows 11 x64
+# QuietFrame 1.0.0 for Windows 11 x64
+
+Release 1.0.0 ships the tested `1.0.0-beta.1+fix.4` build unchanged. That identifier still appears in the app. If you already run this build, you can skip the update.
 
 ## Install or upgrade
 
-Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFrame.exe as your regular Windows user. This is an unsigned test build. No Rust installation is required. To check the extracted file, compare the result of this PowerShell command with SHA256.txt.
+Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFrame.exe as your regular Windows user. The executable is unsigned. No Rust installation is required. To check the extracted file, compare the result of this PowerShell command with SHA256.txt.
 
 Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 

@@ -1,64 +1,88 @@
 <p align="center">
-  <img src="docs/images/quietframe.svg" alt="" width="76">
+  <img src="docs/images/quietframe.svg" alt="" width="80">
 </p>
 <h1 align="center">QuietFrame</h1>
 <p align="center"><b>Local photo slideshows for the Windows 11 desktop and lock screen</b></p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=176856&amp;label=QuietFrame"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=9c4435&amp;label=QuietFrame"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows_11-x64-2164b4">
   <img alt="Rust 1.88" src="https://img.shields.io/badge/Rust-1.88-b65027?logo=rust">
-  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?label=Windows%20x64"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?branch=main&amp;label=Windows%20x64"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-455667"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Download QuietFrame 1.0.0 for Windows x64</b></a> ·
   <a href="docs/GUIDE.en.md">User guide</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/tree/linux/omarchy">Linux · Omarchy</a> ·
   <a href="README.md">Русский</a>
 </p>
 
-Choose photos for the desktop and lock screen independently. Enable either slideshow or both. Desktop playback pauses on <kbd>Win</kbd> + <kbd>L</kbd> and resumes on unlock. QuietFrame processes images locally. **The app interface is in Russian.** The English guide includes the exact labels to click.
+Keep family photos on your desktop and show landscapes on the lock screen. Each slideshow has its own selection, order, framing and timer. QuietFrame processes all photos locally. The Windows interface is in Russian.
 
-[![Dark theme with a list of selected photos and a preview](docs/images/preview.jpg)](docs/images/preview.jpg)
+[![QuietFrame 1.0.0 in dark mode with a photo grid and a desktop wallpaper preview](docs/images/gallery.png)](docs/images/gallery.png)
 
-| [Folders](docs/images/folders.jpg) | [Timing and power](docs/images/power.jpg) |
-|:---:|:---:|
-| [![Beige theme with album covers](docs/images/folders.jpg)](docs/images/folders.jpg) | [![Separate AC and battery settings](docs/images/power.jpg)](docs/images/power.jpg) |
+## What's new in 1.0.0
 
-## Getting started
+| [Playback](docs/images/playback.png) | [Timer](docs/images/timer.png) | [Color and theme](docs/images/palette.png) |
+|:---:|:---:|:---:|
+| [![Transitions and framing in the AMOLED theme](docs/images/playback.png)](docs/images/playback.png) | [![Separate AC and battery timers below the preview](docs/images/timer.png)](docs/images/timer.png) | [![Beige theme with a blue palette](docs/images/palette.png)](docs/images/palette.png) |
 
-1. Get **QuietFrame-1.0.0-win64.zip** from the [latest release](https://github.com/Oreo1488/QuietFrame/releases/latest). Extract the archive to a permanent local folder and run `QuietFrame.exe`. Rust is only needed to build from source.
-2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Click **Добавить фото** (Add photos) or **Добавить папку** (Add folder) and check the photos to include. The two profiles then keep separate folders, selections, framing and timers.
-3. For the desktop, click **Включить** (Enable). Use the tray menu or <kbd>F6</kbd> in the main window to skip a frame. Leave the app running in the tray.
-4. For the lock screen choose **Блокировка → Фон Windows** and set the background to **Picture**. Click **Включить** in QuietFrame and confirm the scheduled task. Press <kbd>Win</kbd> + <kbd>L</kbd> to test.
+- **Gallery.** Mix entire folders with individual photos from different locations. Switch between grid and list views. Click a photo to preview it and use its checkbox to include it in the slideshow.
+- **Desktop transitions.** Open **Показ** (Playback) at the top right to choose **Плавно** (Fade), **Размытие** (Blur) or **Сразу** (Instant). Timed and manual changes now use the same playback method as the transition test.
+- **Timer below the preview.** Click **5 с** to pick separate intervals for AC and battery, from 5 seconds to an hour. Playback can pause at 15% battery or below.
+- **Material 3 Expressive styling.** Choose System, Dark, Beige or AMOLED under **Оформление** (Appearance). Pick a color and QuietFrame generates matching shades for buttons, panels and selections.
+
+## Quick start
+
+1. Extract the [Windows 11 x64 ZIP](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip) to a permanent folder and run `QuietFrame.exe`. Windows 11 Home is supported. Rust is only needed to build from source.
+2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Drag folders or individual photos from File Explorer. QuietFrame reads JPEG, PNG, BMP and WebP files on local drives.
+3. Check at least two photos. The play button below the image starts a preview. Click **Включить** (Enable) at the bottom right to change the Windows background.
+
+| Mode | How to use it |
+| --- | --- |
+| **Desktop** | Confirm the wallpaper change. Press <kbd>F6</kbd> in the main window to skip to the next photo. Closing the window sends the app to the tray. Use the tray menu to start QuietFrame at sign-in. |
+| **Lock screen** | First open **Фон Windows** (Windows background) and set your lock screen background to **Picture**. When enabling playback, confirm the scheduled task. Press <kbd>Win</kbd> + <kbd>L</kbd> to try it. |
 
 > [!IMPORTANT]
-> Anyone near the computer can see your lock screen photos before sign-in. Disabling either mode leaves its last image in place until you change it in Windows Settings.
+> Anyone near your computer can see lock screen photos before sign-in. Desktop playback pauses while your session is locked and resumes when you unlock it.
 
-## Features
+## Common questions
 
-- **Selection.** Add local JPG, PNG, BMP and WebP files individually or by folder. Include subfolders, shuffle photos and resume the queue across lock sessions.
-- **Framing.** Preview smart framing, fill, fit or a blurred background using the aspect ratio of the primary screen.
-- **Timing.** Start at 5 seconds, then choose 5–3600 seconds independently for AC and battery. An optional single-frame mode saves power at 15% charge or below.
-- **Tray.** Closing the window hides it. Left-click the icon to reopen it or right-click for controls. To start desktop playback after reboot, tick **Запускать в трее при входе в Windows**. The scheduled lock slideshow runs independently.
+<details>
+<summary><b>How do I test transitions and copy the log?</b></summary>
 
-## Windows behavior
+Enable desktop playback and open **Журнал → Тест переходов** (Log → Test transitions). QuietFrame hides its window and plays both effects on the desktop. Normal playback works without running the test.
 
-Designed for Windows 11 x64, including Home. All monitors share one image framed for the primary screen. Playback pauses on display-off and resumes according to session state after wake. Both modes require a signed-in user. Windows controls transitions and may delay visible updates.
+On a single monitor, QuietFrame uses the Windows wallpaper slideshow. Multiple monitors share the same image and transition smoothness depends on Windows. Windows controls all lock screen transitions.
 
-Releases are unsigned. See the [user guide](docs/GUIDE.en.md) for checksum verification, upgrades, troubleshooting and removal.
+In the log, click **Копировать файл** (Copy file) or press <kbd>Ctrl</kbd> + <kbd>C</kbd>. Paste `journal.txt` with <kbd>Ctrl</kbd> + <kbd>V</kbd>. Check the file for private paths before sharing it.
 
-## Build
+</details>
 
-Use Rust 1.88 or newer, MSVC Build Tools and the Windows SDK in an x64 Developer PowerShell.
+<details>
+<summary><b>How do I upgrade and why does the app still show a beta number?</b></summary>
+
+Release 1.0.0 ships the tested `1.0.0-beta.1+fix.4` build unchanged. If you already use that build, you can skip the update. To upgrade from an earlier version, quit QuietFrame from the tray and replace the EXE at its existing path.
+
+The executable is unsigned. [SHA-256 checksums](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/SHA256SUMS.txt) · [Upgrade instructions](docs/GUIDE.en.md) · [Changelog](CHANGELOG.md)
+
+</details>
+
+## Linux
+
+Omarchy x86_64 with Hyprland and Hyprlock has a [separate 0.8.0-beta.1 release](https://github.com/Oreo1488/QuietFrame/releases/tag/linux-v0.8.0-beta.1). [Installation and setup](https://github.com/Oreo1488/QuietFrame/blob/linux/omarchy/linux/README.md)
+
+## Build for Windows
+
+Use Rust 1.88 or newer, MSVC Build Tools and the Windows SDK. Run these commands in an x64 Developer PowerShell.
 
 ```powershell
 cargo test --locked
 cargo build --release --locked
 ```
 
-The executable is `target\release\quietframe.exe`. See [development and releases](CONTRIBUTING.md) or [report a bug or request a feature](https://github.com/Oreo1488/QuietFrame/issues/new/choose).
+The executable is `target\release\quietframe.exe`.
 
-[MIT license](LICENSE) · [Dependency notices](THIRD-PARTY-NOTICES.txt) · [Sample photo credits](docs/images/CREDITS.md)
+[Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/Oreo1488/QuietFrame/issues/new/choose) · [MIT license](LICENSE) · [Dependency notices](THIRD-PARTY-NOTICES.txt) · [Sample photo credits](docs/images/CREDITS.md)

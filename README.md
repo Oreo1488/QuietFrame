@@ -1,64 +1,88 @@
 <p align="center">
-  <img src="docs/images/quietframe.svg" alt="" width="76">
+  <img src="docs/images/quietframe.svg" alt="" width="80">
 </p>
 <h1 align="center">QuietFrame</h1>
 <p align="center"><b>Слайд-шоу на рабочем столе и экране блокировки Windows 11</b></p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=176856&amp;label=QuietFrame"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Oreo1488/QuietFrame?color=9c4435&amp;label=QuietFrame"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows_11-x64-2164b4">
   <img alt="Rust 1.88" src="https://img.shields.io/badge/Rust-1.88-b65027?logo=rust">
-  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?label=Windows%20x64"></a>
+  <a href="https://github.com/Oreo1488/QuietFrame/actions/workflows/windows.yml"><img alt="Windows build" src="https://img.shields.io/github/actions/workflow/status/Oreo1488/QuietFrame/windows.yml?branch=main&amp;label=Windows%20x64"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-455667"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Скачать ZIP для Windows</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Скачать QuietFrame 1.0.0 для Windows x64</b></a> ·
   <a href="docs/GUIDE.ru.md">Руководство</a> ·
-  <a href="CHANGELOG.md">История версий</a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/tree/linux/omarchy">Linux · Omarchy</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-Выберите фотографии для рабочего стола и отдельно для экрана блокировки. Используйте один режим или включите оба. При <kbd>Win</kbd> + <kbd>L</kbd> обои рабочего стола встают на паузу, а после разблокировки снова меняются. Фотографии обрабатываются локально.
+Соберите слайд-шоу из фотографий на компьютере. Например, оставьте семейные снимки на рабочем столе, а для экрана блокировки выберите пейзажи. У каждого режима свои фотографии, порядок, кадрирование и таймер. Все снимки обрабатываются локально.
 
-[![Тёмная тема. Выбор фотографий в папке и предпросмотр кадра](docs/images/preview.jpg)](docs/images/preview.jpg)
+[![QuietFrame 1.0.0 в тёмной теме. Сетка фотографий и предпросмотр обоев рабочего стола](docs/images/gallery.png)](docs/images/gallery.png)
 
-| [Мои папки](docs/images/folders.jpg) | [Интервал и питание](docs/images/power.jpg) |
-|:---:|:---:|
-| [![Карточки папок в бежевой теме](docs/images/folders.jpg)](docs/images/folders.jpg) | [![Отдельное время для сети и батареи](docs/images/power.jpg)](docs/images/power.jpg) |
+## Что нового в 1.0.0
+
+| [Показ](docs/images/playback.png) | [Таймер](docs/images/timer.png) | [Цвет и тема](docs/images/palette.png) |
+|:---:|:---:|:---:|
+| [![Выбор перехода и кадрирования в теме AMOLED](docs/images/playback.png)](docs/images/playback.png) | [![Интервалы для сети и батареи под фотографией](docs/images/timer.png)](docs/images/timer.png) | [![Бежевая тема с синей палитрой](docs/images/palette.png)](docs/images/palette.png) |
+
+- **Галерея.** Добавляйте целые папки и отдельные фото из разных мест. Переключайтесь между сеткой и списком. Щелчок по снимку открывает предпросмотр, галочка включает его в показ.
+- **Переходы на рабочем столе.** В меню **Показ** справа вверху выберите **Плавно**, **Размытие** или **Сразу**. Таймер и ручная смена обоев теперь используют тот же механизм, что и тест переходов.
+- **Таймер под фото.** Нажмите **5 с** и задайте интервал от 5 секунд до часа отдельно для сети и батареи. При заряде 15% и ниже показ можно ставить на паузу.
+- **Оформление в стиле Material 3 Expressive.** Выберите системную, тёмную, бежевую или AMOLED-тему. QuietFrame подберёт оттенки для кнопок, панелей и выделения по одному выбранному цвету.
 
 ## Первый запуск
 
-1. Скачайте **QuietFrame-1.0.0-win64.zip** из [последнего релиза](https://github.com/Oreo1488/QuietFrame/releases/latest). Распакуйте в постоянную локальную папку и запустите `QuietFrame.exe`. Устанавливать Rust не нужно.
-2. Выберите **Рабочий стол** или **Блокировка** слева. Нажмите **Добавить фото** или **Добавить папку** и отметьте нужные снимки. Дальше папки, отметки, интервалы и кадрирование сохраняются раздельно.
-3. Для рабочего стола нажмите **Включить**. Чтобы сменить обои сразу, нажмите <kbd>F6</kbd> в главном окне или выберите следующее фото в меню трея. Оставьте программу в трее.
-4. Для показа при блокировке выберите **Блокировка → Фон Windows** и установите фон **Фото**. В QuietFrame нажмите **Включить** и подтвердите создание задания в Планировщике. Проверьте через <kbd>Win</kbd> + <kbd>L</kbd>.
+1. Распакуйте [ZIP для Windows 11 x64](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip) в постоянную папку и запустите `QuietFrame.exe`. Подходит Windows 11 Home. Устанавливать Rust не нужно.
+2. Выберите **Рабочий стол** или **Блокировка**. Перетащите папку или несколько файлов из Проводника. Поддерживаются JPEG, PNG, BMP и WebP на локальном диске.
+3. Отметьте хотя бы два снимка. Треугольник под фото запустит предпросмотр. Для смены фона в Windows нажмите **Включить** внизу справа.
+
+| Режим | Как пользоваться |
+| --- | --- |
+| **Рабочий стол** | Подтвердите замену обоев. Нажмите <kbd>F6</kbd> в главном окне, чтобы перейти к следующему снимку. Крестик скрывает окно в трей. В меню значка можно включить запуск при входе в Windows. |
+| **Блокировка** | Сначала откройте **Фон Windows** и выберите **Фото** для экрана блокировки. При включении показа подтвердите создание задания в Планировщике. Проверьте результат через <kbd>Win</kbd> + <kbd>L</kbd>. |
 
 > [!IMPORTANT]
-> Снимки вкладки «Блокировка» видны до ввода пароля. После отключения любого режима его последний кадр останется фоном, пока вы не смените его в Windows.
+> Фотографии на экране блокировки видны до ввода пароля. Пока сеанс заблокирован, показ на рабочем столе приостановлен. После разблокировки он продолжится.
 
-## Настройка показа
+## Полезно знать
 
-- **Подборка.** Добавляйте отдельные файлы JPG, PNG, BMP или WebP и локальные папки. Можно включить подпапки и перемешивание. Очередь сохраняется между блокировками.
-- **Кадрирование.** Выберите «Умный», «Заполнение», «Вписать» или «Размытие». Предпросмотр учитывает пропорции основного экрана.
-- **Питание.** По умолчанию кадр меняется каждые 5 секунд. Для сети и батареи можно отдельно задать 5–3600 секунд. При заряде до 15% включительно доступен режим одного кадра.
-- **Трей.** Крестик скрывает окно. Левый щелчок по значку возвращает его, правый открывает меню. Для автоматической смены обоев после перезагрузки отметьте **Запускать в трее при входе в Windows**. Показ при блокировке запускается через Планировщик независимо от трея.
+<details>
+<summary><b>Как проверить переходы и скопировать журнал?</b></summary>
 
-## Что зависит от Windows
+Включите показ на рабочем столе и откройте **Журнал → Тест переходов**. QuietFrame скроет окно и покажет оба эффекта на обоях. Для обычного слайд-шоу запускать тест не нужно.
 
-QuietFrame рассчитан на Windows 11 x64, включая Home. Все мониторы получают один кадр в пропорциях основного дисплея. При отключении дисплея обработка приостанавливается. После сна показ зависит от состояния сеанса. До первого входа в систему оба режима не запускаются. Переходы и фактическое время обновления фона контролирует Windows.
+На одном мониторе QuietFrame использует системное слайд-шоу Windows. На нескольких мониторах появляется одно и то же фото, а плавность зависит от Windows. На экране блокировки переходами управляет сама Windows.
 
-Сборка без цифровой подписи. [В руководстве](docs/GUIDE.ru.md) описаны проверка файла, обновление, диагностика и удаление.
+В журнале нажмите **Копировать файл** или <kbd>Ctrl</kbd> + <kbd>C</kbd>. Вставьте `journal.txt` через <kbd>Ctrl</kbd> + <kbd>V</kbd>. Перед отправкой проверьте, нет ли в нём личных путей.
 
-## Разработка
+</details>
 
-Для сборки нужны Rust 1.88+, MSVC Build Tools и Windows SDK. Выполните следующие команды в Developer PowerShell для Windows x64.
+<details>
+<summary><b>Как обновиться и почему в окне остался номер беты?</b></summary>
+
+В релиз 1.0.0 вошла проверенная сборка `1.0.0-beta.1+fix.4` без пересборки. Если она у вас уже есть, обновление не требуется. При переходе с более ранней версии выйдите из QuietFrame через трей и замените EXE по прежнему пути.
+
+Программа без цифровой подписи. [Контрольные суммы SHA-256](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/SHA256SUMS.txt) · [Инструкция по обновлению](docs/GUIDE.ru.md) · [История версий](CHANGELOG.md)
+
+</details>
+
+## Linux
+
+Для Omarchy x86_64 с Hyprland и Hyprlock доступна [отдельная бета 0.8.0-beta.1](https://github.com/Oreo1488/QuietFrame/releases/tag/linux-v0.8.0-beta.1). [Установка и настройка](https://github.com/Oreo1488/QuietFrame/blob/linux/omarchy/linux/README.md)
+
+## Сборка для Windows
+
+Понадобятся Rust 1.88 или новее, MSVC Build Tools и Windows SDK. В Developer PowerShell для x64 выполните
 
 ```powershell
 cargo test --locked
 cargo build --release --locked
 ```
 
-Готовая программа появится в `target\release\quietframe.exe`. См. [структуру проекта и выпуск версий](CONTRIBUTING.md) и [формы для сообщений об ошибках и предложений](https://github.com/Oreo1488/QuietFrame/issues/new/choose).
+Готовая программа появится в `target\release\quietframe.exe`.
 
-Код распространяется по [лицензии MIT](LICENSE). [Лицензии зависимостей](THIRD-PARTY-NOTICES.txt) · [Фотографии в примерах](docs/images/CREDITS.md)
+[Разработка](CONTRIBUTING.md) · [Сообщить об ошибке](https://github.com/Oreo1488/QuietFrame/issues/new/choose) · [Лицензия MIT](LICENSE) · [Лицензии зависимостей](THIRD-PARTY-NOTICES.txt) · [Фотографии в примерах](docs/images/CREDITS.md)

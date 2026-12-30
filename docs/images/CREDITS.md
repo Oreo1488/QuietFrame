@@ -1,8 +1,8 @@
 # Фотографии в примерах · Sample photography
 
-Иллюстрации созданы рендерером QuietFrame 0.8 на демонстрационной коллекции. Снимки из примеров не входят в сборку приложения. Для фотографий действует [лицензия Unsplash](https://unsplash.com/license).
+Скриншоты для главной страницы сняты в QuietFrame 1.0.0 под Wine на демонстрационной подборке. В примерах для 0.8 использована та же коллекция. Снимки из примеров не входят в сборку приложения. Для фотографий действует [лицензия Unsplash](https://unsplash.com/license).
 
-These views were rendered using QuietFrame 0.8 and a sample library. The photographs remain subject to the [Unsplash License](https://unsplash.com/license) and are not bundled with the app.
+The README screenshots show QuietFrame 1.0.0 running under Wine with sample photos from the same collection used for the 0.8 illustrations. The photographs remain subject to the [Unsplash License](https://unsplash.com/license) and are not bundled with the app.
 
 | Демо · Sample | Источник · Source |
 | --- | --- |
