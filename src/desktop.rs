@@ -10,11 +10,22 @@ pub enum Target {
     Desktop,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct DesktopSettings {
     pub enabled: bool,
+    pub pause_fullscreen: bool,
     pub photos: Settings,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            pause_fullscreen: true,
+            photos: Settings::default(),
+        }
+    }
 }
 
 pub struct Profiles {
@@ -22,21 +33,20 @@ pub struct Profiles {
     other: Settings,
     pub target: Target,
     pub enabled: bool,
+    pub pause_fullscreen: bool,
 }
 
 impl Profiles {
     pub fn new(lock: Settings, desktop: Option<DesktopSettings>) -> Self {
+        let mut desktop = desktop.unwrap_or_default();
+        desktop.photos.normalize_timing();
+        desktop.photos.mode = desktop.photos.mode.min(3);
         Self {
-            enabled: desktop.as_ref().is_some_and(|d| d.enabled),
+            enabled: desktop.enabled,
+            pause_fullscreen: desktop.pause_fullscreen,
             cfg: lock,
             target: Target::Lock,
-            other: desktop
-                .map(|mut d| {
-                    d.photos.normalize_timing();
-                    d.photos.mode = d.photos.mode.min(3);
-                    d.photos
-                })
-                .unwrap_or_default(),
+            other: desktop.photos,
         }
     }
 
@@ -51,6 +61,7 @@ impl Profiles {
     pub fn desktop(&self) -> DesktopSettings {
         DesktopSettings {
             enabled: self.enabled,
+            pause_fullscreen: self.pause_fullscreen,
             photos: self.settings(Target::Desktop).clone(),
         }
     }
@@ -82,6 +93,25 @@ impl Pause {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fullscreen_defaults_on_for_new_and_existing_desktops_and_stays_out_of_lock_settings() {
+        assert!(Profiles::new(Settings::default(), None).pause_fullscreen);
+        let old = serde_json::from_str(r#"{"enabled":true,"photos":{"ac":25}}"#).unwrap();
+        let mut profiles = Profiles::new(Settings::default(), Some(old));
+        assert!(profiles.enabled && profiles.pause_fullscreen);
+        profiles.select(Target::Desktop);
+        profiles.pause_fullscreen = false;
+        profiles.select(Target::Lock);
+        assert!(serde_json::to_value(&profiles.cfg)
+            .unwrap()
+            .get("pause_fullscreen")
+            .is_none());
+        let saved = serde_json::to_string(&profiles.desktop()).unwrap();
+        let loaded = Profiles::new(profiles.cfg, Some(serde_json::from_str(&saved).unwrap()));
+        assert!(!loaded.pause_fullscreen);
+        assert_eq!(loaded.settings(Target::Desktop).ac, 25);
+    }
 
     #[test]
     fn old_lock_settings_are_preserved_without_seeding_a_new_desktop() {

@@ -1,6 +1,6 @@
-# QuietFrame 1.0.0 for Windows 11 x64
+# QuietFrame 1.1.0 for Windows 11 x64
 
-Release 1.0.0 ships the tested `1.0.0-beta.1+fix.4` build unchanged. That identifier still appears in the app. If you already run this build, you can skip the update.
+Version 1.1.0 automatically pauses the desktop slideshow while a foreground game, video or browser fills a monitor.
 
 ## Install or upgrade
 
@@ -8,7 +8,7 @@ Extract the whole ZIP to a permanent folder on a fixed local drive. Run QuietFra
 
 Get-FileHash .\QuietFrame.exe -Algorithm SHA256
 
-To upgrade from 0.8.0, the original beta or Fix 1–3, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
+To upgrade from an earlier version, exit the old app from its tray menu first. Back up the executable and %LOCALAPPDATA%\QuietFrame. Replace the EXE at its existing path. Both builds share the same settings directory. An already enabled desktop slideshow can resume immediately. If the path changes, turn off the existing lock task and tray startup, then enable them again from the new location.
 
 ## Photos and preview
 
@@ -29,6 +29,14 @@ The first wallpaper appears without an effect. With at least two photos enabled,
 Windows animation effects must be enabled and the app’s reduced motion option must be off. On a single monitor QuietFrame uses the Windows desktop slideshow. Windows controls the dissolve. Blur adds a softened blend of the current and incoming photos as an intermediate wallpaper. QuietFrame replaces the Windows background collection and temporarily sets the shell interval to one day with shuffle off, so that only the app advances the queue. A pause or normal exit pins the last sharp photo and restores the previous timer and shuffle settings. After a crash, restart QuietFrame and disable playback or choose Picture in Windows background settings. With multiple monitors or an unavailable slideshow service, QuietFrame sets the wallpaper directly. Transitions may appear abrupt.
 
 Automatic playback, F6, tray controls and the diagnostic share one transition path. If Windows returns 0x80004001 while advancing, QuietFrame prepares the slideshow before every change and uses SetWallpaper for the remaining steps. The log shows совместимость until the next launch. Running the diagnostic is optional.
+
+## Fullscreen pause
+
+This option defaults to on, including after an upgrade. In Рабочий стол (desktop), click the interval below the preview or press T. Toggle Пауза в полноэкранном режиме (fullscreen pause). The change is saved immediately. Lock screen playback is independent.
+
+The foreground window must cover its monitor, including the taskbar area. Borderless games and fullscreen videos qualify. A maximized window with the taskbar visible keeps the slideshow running. All monitors share the same queue. Switching to a normal window resumes the countdown if the session is unlocked and the display is on.
+
+To test, set the timer to 5 seconds and press F11 in a browser. Wait 15 seconds, press F11 again and open Журнал (log). There should be no desktop frames between the pause and resume messages. QuietFrame does not record active window titles.
 
 ## Check both effects and copy the log
 

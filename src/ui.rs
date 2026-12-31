@@ -116,6 +116,7 @@ enum Action {
     EditInterval(Supply),
     SetInterval(Supply, u64),
     Economy,
+    PauseFullscreen,
     Journal,
     CopyJournal,
     Probe,
@@ -717,6 +718,14 @@ impl App {
                 self.edit = None;
             }
             Economy => self.profiles.cfg.save_power = !self.profiles.cfg.save_power,
+            PauseFullscreen => {
+                let mut desktop = self.profiles.desktop();
+                desktop.pause_fullscreen = !desktop.pause_fullscreen;
+                save("desktop.json", &desktop)?;
+                self.profiles.pause_fullscreen = desktop.pause_fullscreen;
+                self.wallpaper
+                    .set_pause_fullscreen(desktop.pause_fullscreen);
+            }
             Journal => open(&data("journal.txt").to_string_lossy()),
             CopyJournal => {
                 self.copied = false;
@@ -1281,8 +1290,11 @@ pub fn run(start_in_tray: bool) -> Result<()> {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("QuietFrame   •   Рабочий стол и экран блокировки     1.0.0-beta.1+fix.4")
-                .as_ptr(),
+            wide(concat!(
+                "QuietFrame   •   Рабочий стол и экран блокировки     ",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .as_ptr(),
             WS_OVERLAPPEDWINDOW,
             (area.right + area.left - width) / 2,
             (area.bottom + area.top - height) / 2,
@@ -1324,8 +1336,8 @@ pub fn run(start_in_tray: bool) -> Result<()> {
             cols: 3,
             missing_page: 0,
             timer_rect: r(0, 0, 0, 0),
+            wallpaper: Wallpaper::new(h, profiles.pause_fullscreen),
             profiles,
-            wallpaper: Wallpaper::new(h),
             photos: vec![],
             gallery,
             tab: None,

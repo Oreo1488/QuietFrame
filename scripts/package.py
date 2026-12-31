@@ -32,9 +32,7 @@ def check_build(exe: bytes) -> None:
 
 def package(path: Path, tag: str | None) -> None:
     version = tomllib.loads((ROOT / "Cargo.toml").read_text("utf-8"))["package"]["version"]
-    # The exact tested Windows build was promoted unchanged to v1.0.0.
-    promoted = (version, tag) == ("1.0.0-beta.1+fix.4", "v1.0.0")
-    if tag is not None and tag != "v" + version and not promoted:
+    if tag is not None and tag != "v" + version:
         raise ValueError(f"Expected v{version}, got {tag!r}")
     binary = path.read_bytes()
     check_build(binary)

@@ -305,6 +305,7 @@ impl App {
                             Starting => "Подготовка…",
                             Playing => "Обои меняются",
                             Paused => "На паузе",
+                            Fullscreen => "Пауза • полный экран",
                             LowBattery => "Экономия заряда",
                             Single => "Один снимок",
                             Empty => "Нет доступных фото",
@@ -931,6 +932,7 @@ impl App {
         self.buttons.push((full, Close));
         let (width, height, title) = match tab {
             Tab::Colors => (463, 474, "Цвет и тема"),
+            Tab::Power if self.profiles.target == Target::Desktop => (416, 411, "Таймер и питание"),
             Tab::Power => (416, 363, "Интервал смены фото"),
             Tab::Log => ((w - 100).min(890), (h - 70).min(525), "Журнал"),
             Tab::Display => (559, 478, "Показ"),
@@ -1059,6 +1061,21 @@ impl App {
                     },
                     state(eco),
                 );
+                if self.profiles.target == Target::Desktop {
+                    let pause = self.profiles.pause_fullscreen;
+                    self.button(
+                        d,
+                        r(x, y + 331, width, 40),
+                        PauseFullscreen,
+                        Some(Icon::Zoom),
+                        if pause {
+                            "Пауза в полноэкранном режиме   ·   Вкл"
+                        } else {
+                            "Пауза в полноэкранном режиме   ·   Выкл"
+                        },
+                        state(pause),
+                    );
+                }
             }
             Tab::Display => {
                 d.text(

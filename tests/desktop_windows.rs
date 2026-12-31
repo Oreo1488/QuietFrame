@@ -8,7 +8,7 @@ use std::{
     os::windows::ffi::OsStringExt,
     path::PathBuf,
     process::{Child, Command},
-    ptr::null,
+    ptr::{null, null_mut},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -64,6 +64,13 @@ impl TestRun {
     fn until(&mut self, mut check: impl FnMut(&TestRun) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !check(self) {
+            // Let our temporary foreground window process wallpaper broadcasts.
+            unsafe {
+                let mut msg = std::mem::zeroed();
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
             assert!(
                 self.app.try_wait().unwrap().is_none() && Instant::now() < deadline,
                 "QuietFrame did not reach expected state\n{}",
@@ -77,6 +84,93 @@ impl TestRun {
 fn send(h: HWND, msg: u32, code: u32) {
     unsafe {
         assert_ne!(PostMessageW(h, msg, code as usize, 0), 0);
+    }
+}
+
+// Exercise the worker's automatic timer with an actual borderless Win32 window.
+// Resize the same HWND in place to cover apps that toggle fullscreen with F11.
+fn check_fullscreen(run: &mut TestRun, read_path: impl Fn() -> PathBuf) {
+    struct Window(HWND);
+    impl Drop for Window {
+        fn drop(&mut self) {
+            unsafe {
+                DestroyWindow(self.0);
+            }
+        }
+    }
+    let cursor = run.root.join("QuietFrame/desktop-cursor.json");
+    let window = unsafe {
+        let class: Vec<_> = "STATIC\0".encode_utf16().collect();
+        let popup = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        assert!(!popup.is_null());
+        SetForegroundWindow(popup);
+        Window(popup)
+    };
+    run.until(|_| unsafe { GetForegroundWindow() == window.0 });
+    run.until(|r| r.log().contains("пауза • полноэкранное приложение"));
+    let before = run.frames();
+    let position = fs::read(&cursor).unwrap();
+    let paused = Instant::now();
+    run.until(|_| paused.elapsed() >= Duration::from_millis(5600));
+    assert_eq!(run.frames(), before);
+    assert_eq!(fs::read(&cursor).unwrap(), position);
+    unsafe {
+        assert_ne!(
+            SetWindowPos(window.0, null_mut(), 20, 20, 320, 200, SWP_NOZORDER),
+            0
+        );
+    }
+    run.until(|r| r.frames() > before);
+    assert_eq!(run.frames(), before + 1);
+    assert!(run
+        .log()
+        .contains("показ продолжен после выхода из полного экрана"));
+    println!("Verified automatic pause, stable cursor and resume on in-place resize.");
+
+    // SPI exposes the intermediate file directly. Trigger fullscreen while
+    // it is visible and check that playback rolls back to the sharp image.
+    if run
+        .log()
+        .lines()
+        .rfind(|s| s.contains("Рабочий стол • кадр"))
+        .is_some_and(|s| s.ends_with("SPI → SPI"))
+    {
+        let sharp = read_path();
+        let middle = run.root.join("QuietFrame/desktop-transition.jpg");
+        run.until(|_| read_path() == middle);
+        let position = fs::read(&cursor).unwrap();
+        unsafe {
+            assert_ne!(
+                SetWindowPos(
+                    window.0,
+                    null_mut(),
+                    0,
+                    0,
+                    GetSystemMetrics(SM_CXSCREEN),
+                    GetSystemMetrics(SM_CYSCREEN),
+                    SWP_NOZORDER
+                ),
+                0
+            );
+        }
+        run.until(|r| r.log().matches("пауза • полноэкранное приложение").count() == 2);
+        assert_eq!(read_path(), sharp);
+        assert_eq!(run.frames(), before + 1);
+        assert_eq!(fs::read(&cursor).unwrap(), position);
+        println!("Verified interruption of blur restores the sharp wallpaper without skipping.");
     }
 }
 
@@ -110,6 +204,7 @@ fn tray_desktop_slideshow() {
     fs::rename(album.join("2.png"), &separate).unwrap();
     let config = DesktopSettings {
         enabled: true,
+        pause_fullscreen: true,
         photos: Settings {
             files: vec![album.join("0.png"), separate],
             folders: vec![album],
@@ -275,6 +370,7 @@ fn tray_desktop_slideshow() {
         }
         println!("Verified two consecutive automatic transitions after diagnostics.");
     }
+    check_fullscreen(&mut run, read_path);
     unsafe {
         use windows_sys::Win32::{
             System::{DataExchange::*, Ole::CF_HDROP},

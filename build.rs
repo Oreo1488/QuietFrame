@@ -15,9 +15,9 @@ fn main() {
         r#"1 ICON "app.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
-FILEVERSION 1,0,0,5
-PRODUCTVERSION 1,0,0,5
-FILEFLAGS 2
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
+FILEFLAGS 0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -27,8 +27,8 @@ BEGIN
   BEGIN
    VALUE "ProductName", "QuietFrame"
    VALUE "FileDescription", "QuietFrame"
-   VALUE "FileVersion", "1.0.0-beta.1+fix.4"
-   VALUE "ProductVersion", "1.0.0-beta.1+fix.4"
+   VALUE "FileVersion", "1.1.0"
+   VALUE "ProductVersion", "1.1.0"
    VALUE "OriginalFilename", "QuietFrame.exe"
   END
  END

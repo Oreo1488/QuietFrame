@@ -1,4 +1,5 @@
 //! Desktop wallpaper changes are submitted to Windows via its Shell API.
+mod fullscreen;
 mod native;
 mod probe;
 #[cfg(test)]
@@ -54,6 +55,7 @@ pub enum Status {
     Starting,
     Playing,
     Paused,
+    Fullscreen,
     LowBattery,
     Single,
     Empty,
@@ -61,6 +63,7 @@ pub enum Status {
 }
 enum Event {
     Configure(Option<Box<Settings>>),
+    AutoPause(bool),
     Timing(u64, u64),
     Lock(bool),
     Disconnected(bool),
@@ -112,16 +115,18 @@ pub unsafe fn notify(message: u32, w: usize, l: isize) {
 pub struct Wallpaper {
     hwnd: HWND,
     effect: Arc<AtomicU8>,
+    pause_fullscreen: bool,
     power: HPOWERNOTIFY,
     thread: Option<JoinHandle<()>>,
     reports: Option<Receiver<Status>>,
     pub status: Status,
 }
 impl Wallpaper {
-    pub fn new(hwnd: HWND) -> Self {
+    pub fn new(hwnd: HWND, pause_fullscreen: bool) -> Self {
         Self {
             hwnd,
             effect: Arc::new(AtomicU8::new(2)),
+            pause_fullscreen,
             power: 0,
             thread: None,
             reports: None,
@@ -134,6 +139,13 @@ impl Wallpaper {
         self.effect
             .store(if animations { effect } else { 2 }, Ordering::Relaxed);
     }
+    pub fn set_pause_fullscreen(&mut self, enabled: bool) {
+        self.pause_fullscreen = enabled;
+        // Wake even a one-hour wait when the user enables detection.
+        if let Some(tx) = EVENTS.get() {
+            let _ = tx.send(Event::AutoPause(enabled));
+        }
+    }
     pub fn configure(&mut self, cfg: Option<&Settings>) {
         if cfg.is_some() && self.thread.is_none() {
             let (sender, inbox) = mpsc::channel();
@@ -142,8 +154,9 @@ impl Wallpaper {
             self.reports = Some(receiver);
             let handle = self.hwnd as usize;
             let effect = self.effect.clone();
+            let pause_fullscreen = self.pause_fullscreen;
             self.thread = Some(thread::spawn(move || {
-                run(inbox, &effect, handle, |status| {
+                run(inbox, &effect, pause_fullscreen, handle, |status| {
                     if reports.send(status).is_ok() {
                         unsafe {
                             PostMessageW(handle as HWND, STATUS, 0, 0);
@@ -465,14 +478,20 @@ impl Player {
             Event::Suspend(v) => self.pause.suspended = v,
             Event::Next => self.low = false,
             Event::Probe => {}
-            Event::Power | Event::Quit => {}
+            Event::Power | Event::AutoPause(_) | Event::Quit => {}
         }
     }
 }
 
 // None means there is no timer. Changes invalidate an in-flight decode before
 // it can touch the wallpaper or advance the saved queue.
-fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Status)) {
+fn run(
+    rx: Receiver<Event>,
+    effect: &AtomicU8,
+    mut pause_fullscreen: bool,
+    hwnd: usize,
+    report: impl Fn(Status),
+) {
     let mut position: Position = fs::read(data("desktop-cursor.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -486,6 +505,10 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
     let mut status = |s| {
         if last_status != Some(s) {
             match s {
+                Status::Fullscreen => log("Рабочий стол • пауза • полноэкранное приложение"),
+                Status::Playing if last_status == Some(Status::Fullscreen) => {
+                    log("Рабочий стол • показ продолжен после выхода из полного экрана")
+                }
                 Status::Paused => {
                     log("Рабочий стол • пауза до возвращения к активному сеансу и дисплею")
                 }
@@ -501,10 +524,38 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
         let event = if pending.is_some() {
             pending.take()
         } else if let Some(delay) = wait {
-            match rx.recv_timeout(delay) {
-                Ok(e) => Some(e),
-                Err(mpsc::RecvTimeoutError::Timeout) => None,
-                Err(_) => return,
+            let mut timer = fullscreen::Countdown::new(delay);
+            loop {
+                // Keep the longer retry sleep when already idle for another reason.
+                let watch = !player.low && !player.photos.is_empty() && pause_fullscreen;
+                let started = Instant::now();
+                match rx.recv_timeout(timer.timeout(watch)) {
+                    Ok(Event::AutoPause(enabled)) => pause_fullscreen = enabled,
+                    Ok(e) => break Some(e),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                let was_frozen = timer.frozen;
+                timer.tick(
+                    started.elapsed(),
+                    !player.low && pause_fullscreen && fullscreen::active(),
+                );
+                if timer.frozen {
+                    if !was_frozen {
+                        engine.stop();
+                        trial.finish(hwnd, "пауза, полноэкранное приложение");
+                        status(Status::Fullscreen);
+                    }
+                    continue;
+                }
+                if was_frozen && !timer.remaining.is_zero() {
+                    status(Status::Playing);
+                }
+                if timer.remaining.is_zero() {
+                    // If a preference change interrupts the decode, retry this frame.
+                    wait = Some(Duration::ZERO);
+                    break None;
+                }
             }
         } else {
             rx.recv().ok()
@@ -512,7 +563,13 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
         if let Some(event) = event {
             // An interval edit restarts the countdown without advancing the queue.
             let mut timing_only = true;
+            let mut policy_only = true;
             for event in std::iter::once(event).chain(rx.try_iter()) {
+                if let Event::AutoPause(enabled) = event {
+                    pause_fullscreen = enabled;
+                    continue;
+                }
+                policy_only = false;
                 timing_only &= matches!(event, Event::Timing(..));
                 if matches!(event, Event::Quit) {
                     return;
@@ -528,6 +585,9 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
                     status(Status::Starting);
                 }
                 player.update(event);
+            }
+            if policy_only {
+                continue;
             }
             wait = if player.cfg.is_none() {
                 engine.stop();
@@ -577,8 +637,12 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
             continue;
         }
         player.low = false;
+        let blocked = || pause_fullscreen && fullscreen::active();
         let start = Instant::now();
         if player.order.len() == 0 {
+            if blocked() {
+                continue;
+            }
             player.photos = scan(cfg);
             player.photos.retain(|p| !cfg.exclude.contains(&p.path));
             player.order = position
@@ -598,16 +662,15 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
             continue;
         };
         let photo = &player.photos[index];
+        if blocked() {
+            continue;
+        }
         let encoded = prepare(photo, cfg, player.photos.len() > 1);
         if let Ok(e) = rx.try_recv() {
             pending = Some(e);
             continue;
         }
-        if !active_desktop() {
-            engine.stop();
-            trial.finish(hwnd, "рабочий стол недоступен");
-            status(Status::Paused);
-            wait = Some(Duration::from_secs(10));
+        if !active_desktop() || blocked() {
             continue;
         }
         let requested = trial
@@ -632,7 +695,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
                 pending = Some(event);
                 return Ok(None);
             }
-            if !active_desktop() {
+            if !active_desktop() || blocked() {
                 return Ok(None);
             }
             let testing = trial.effect.is_some() && selected != Effect::Cut;
@@ -643,7 +706,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
                 pending = Some(event);
                 return Ok(None);
             }
-            if !active_desktop() {
+            if !active_desktop() || blocked() {
                 engine.stop();
                 return Ok(None);
             }
@@ -674,7 +737,7 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
                 pending = Some(event);
                 return Ok(None);
             }
-            if !active_desktop() {
+            if !active_desktop() || blocked() {
                 if selected == Effect::Blur {
                     engine.restore(old);
                 } else {
@@ -699,9 +762,6 @@ fn run(rx: Receiver<Event>, effect: &AtomicU8, hwnd: usize, report: impl Fn(Stat
             Ok(None) => {
                 if pending.is_none() {
                     engine.stop();
-                    trial.finish(hwnd, "пауза, рабочий стол недоступен");
-                    status(Status::Paused);
-                    wait = Some(Duration::from_secs(10));
                 }
                 continue;
             }
