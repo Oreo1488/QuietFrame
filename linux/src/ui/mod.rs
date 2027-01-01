@@ -173,7 +173,14 @@ impl Ui {
         );
         let brand = section(V, 1, 0, "brandbox");
         push(&brand, &label("QuietFrame", "brand"), false);
-        push(&brand, &label("Omarchy   ·   1.0 β", "muted"), false);
+        let version = concat!(
+            "Omarchy   ·   ",
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_MINOR"),
+            " β"
+        );
+        push(&brand, &label(version, "muted"), false);
         push(&logo, &brand, true);
         logo.set_margin_bottom(15);
         push(&rail, &logo, false);
@@ -325,6 +332,7 @@ impl Ui {
             let result = if s.desktop.get() {
                 s.paths.save_desktop(&quietframe_omarchy::desktop::Desktop {
                     enabled: false,
+                    pause_fullscreen: s.play.pause_fullscreen.get(),
                     prefs: s.prefs.borrow().clone(),
                 })
             } else {

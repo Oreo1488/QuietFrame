@@ -1,16 +1,16 @@
-**QuietFrame 1.0.0-beta.1 для Omarchy · Linux x86_64**
+**QuietFrame 1.1.0-beta.1 для Omarchy · Linux x86_64**
 
-[Скачать архив](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/QuietFrame-1.0.0-beta.1-Omarchy-x86_64.tar.gz) · [SHA-256](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.0.0-beta.1/SHA256SUMS.txt) · [Руководство](https://github.com/Oreo1488/QuietFrame/blob/linux-v1.0.0-beta.1/linux/README.md) · [English](https://github.com/Oreo1488/QuietFrame/blob/linux-v1.0.0-beta.1/README.en.md)
+[Скачать архив](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.1.0-beta.1/QuietFrame-1.1.0-beta.1-Omarchy-x86_64.tar.gz) · [SHA-256](https://github.com/Oreo1488/QuietFrame/releases/download/linux-v1.1.0-beta.1/SHA256SUMS.txt) · [Руководство](https://github.com/Oreo1488/QuietFrame/blob/linux-v1.1.0-beta.1/linux/README.md) · [English](https://github.com/Oreo1488/QuietFrame/blob/linux-v1.1.0-beta.1/README.en.md)
 
-Соберите отдельные подборки для рабочего стола Hyprland и экрана блокировки Hyprlock. Фото обрабатываются локально, оригиналы остаются на месте.
+### Автопауза обоев в полноэкранном режиме
 
-### Что нового по сравнению с 0.8
+- Откройте игру или видео на весь экран, и QuietFrame приостановит смену обоев на всех мониторах. Когда активное окно выйдет из полного экрана или фокус перейдёт к обычному окну, таймер продолжит отсчёт. Простое разворачивание окна паузу не включает.
+- Если пауза прервала «Плавно» или «Размытие», QuietFrame вернёт исходное фото и сохранит следующий снимок в очереди.
+- Показ в Hyprlock работает независимо. QuietFrame запрашивает состояние активного окна через локальный сокет Hyprland. Названия окон в журнал не попадают.
 
-- Галерея с сеткой, списком и увеличенным предпросмотром. Можно одновременно использовать папки и отдельные фотографии из разных мест. Поддерживается перетаскивание.
-- Три перехода для обоев рабочего стола и предпросмотра в меню **Показ**. «Плавно» смешивает кадры, «Размытие» смягчает смену резкости, «Сразу» отключает эффект.
-- Кнопка **5 с** под фото открывает таймер. Интервалы от 5 секунд до часа задаются отдельно для питания от сети и батареи.
-- Интерфейс в стиле Material 3 Expressive. Четыре темы, палитра с подбором оттенков и настройка «Уменьшить движение».
-- Быстрое копирование `journal.log` из трея или через Ctrl+C в окне журнала.
+**Автопауза включена по умолчанию**, в том числе при обновлении. Для отключения откройте **Рабочий стол** → **5 с** или нажмите **T**, снимите флажок **Пауза в полноэкранном режиме** и нажмите **Готово**. [Посмотреть настройку](https://github.com/Oreo1488/QuietFrame/blob/linux-v1.1.0-beta.1/linux/docs/timer.png)
+
+**English** · The desktop slideshow now pauses by default while the focused Hyprland window is fullscreen. It resumes with the remaining time and keeps the photo queue intact. Hyprlock playback is independent.
 
 ### Установка и обновление
 
@@ -20,7 +20,7 @@
 
 ```bash
 sha256sum -c SHA256SUMS.txt &&
-tar -xzf QuietFrame-1.0.0-beta.1-Omarchy-x86_64.tar.gz &&
+tar -xzf QuietFrame-1.1.0-beta.1-Omarchy-x86_64.tar.gz &&
 cd QuietFrame-Omarchy &&
 ./install.sh &&
 ~/.local/bin/quietframe --desktop
@@ -30,4 +30,4 @@ cd QuietFrame-Omarchy &&
 
 **Важно.** Снимки Hyprlock видны до ввода пароля. Анимациями блокировки управляет Hyprlock. При включении QuietFrame сохраняет исходную конфигурацию.
 
-**Проверка беты.** Оба перехода по таймеру, пауза при отключении дисплея и возврат обоев проверены в виртуальном сеансе Sway с имитацией состояния дисплея. Блокировку и пробуждение на реальном ноутбуке с Omarchy ещё предстоит проверить.
+**Статус беты.** Обои и оба перехода проверены в виртуальном сеансе Wayland с Sway. Тест имитирует ответы Hyprland об активном окне и питании дисплея. Полный экран, блокировку и пробуждение на реальном ноутбуке с Omarchy ещё предстоит проверить.

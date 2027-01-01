@@ -6,7 +6,7 @@ use std::{
     cell::{OnceCell, RefCell},
     ffi::{c_char, c_int, c_void},
     rc::Rc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 type Window = *mut gtk::ffi::GtkWindow;
@@ -132,6 +132,15 @@ fn soften(img: &cairo::ImageSurface) -> Option<cairo::ImageSurface> {
 }
 
 impl Images {
+    fn rollback(&mut self) -> bool {
+        let Some(previous) = self.previous.take() else {
+            return false;
+        };
+        self.current = Some(previous);
+        self.soft = None;
+        self.opacity = 1.;
+        true
+    }
     pub(super) fn start(&mut self, img: cairo::ImageSurface, effect: Effect) -> bool {
         let old = self.current.replace(img);
         self.previous = old.filter(|_| effect != Effect::Instant);
@@ -232,14 +241,10 @@ impl Output {
 pub struct Background {
     outputs: Vec<Output>,
     images: Rc<RefCell<Images>>,
-    fade: Option<glib::JoinHandle<()>>,
 }
 
 impl Background {
     pub fn clear(&mut self) {
-        if let Some(task) = self.fade.take() {
-            task.abort();
-        }
         self.outputs.clear();
         self.images.replace(Images::default());
     }
@@ -262,32 +267,26 @@ impl Background {
         }
     }
 
-    pub fn show(&mut self, surface: cairo::ImageSurface, effect: Effect) {
-        if let Some(task) = self.fade.take() {
-            task.abort();
-        }
-        let fade = self.images.borrow_mut().start(surface, effect);
-        self.sync();
+    fn redraw(&self) {
         for output in &self.outputs {
             output.window.queue_draw();
         }
-        if fade {
-            let imgs = self.images.clone();
-            let windows: Vec<_> = self.outputs.iter().map(|o| o.window.downgrade()).collect();
-            self.fade = Some(glib::spawn_future_local(async move {
-                let start = Instant::now();
-                loop {
-                    glib::timeout_future(Duration::from_millis(33)).await;
-                    let running = imgs.borrow_mut().tick(start);
-                    for w in windows.iter().filter_map(glib::WeakRef::upgrade) {
-                        w.queue_draw();
-                    }
-                    if !running {
-                        break;
-                    }
-                }
-            }));
+    }
+    pub fn rollback(&self) {
+        if self.images.borrow_mut().rollback() {
+            self.redraw();
         }
+    }
+    pub fn show(&mut self, surface: cairo::ImageSurface, effect: Effect) -> bool {
+        let fade = self.images.borrow_mut().start(surface, effect);
+        self.sync();
+        self.redraw();
+        fade
+    }
+    pub fn tick(&self, start: Instant) -> bool {
+        let running = self.images.borrow_mut().tick(start);
+        self.redraw();
+        running
     }
 }
 

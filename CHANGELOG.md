@@ -1,5 +1,12 @@
 # История версий · Changelog
 
+## 1.1.0-beta.1 · Linux / Omarchy
+
+- Активное полноэкранное окно Hyprland приостанавливает таймер обоев на всех мониторах. Автопаузу можно отключить в окне «Таймер и питание».
+- При прерывании перехода «Плавно» или «Размытие» возвращается исходное фото. Следующий снимок остаётся в очереди.
+
+**English** · Desktop playback pauses by default while the focused Hyprland window is fullscreen. Interrupted transitions restore the previous photo and keep the next one in the queue.
+
 ## 0.7.0
 
 - Поиск фотографий и проверка Планировщика начинаются после появления окна. В журнале видны отдельные замеры времени.

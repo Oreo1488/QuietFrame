@@ -9,7 +9,8 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 dest="$out/$name"
 mkdir -p "$dest/docs"
-install -m 755 target/release/quietframe target/release/quietframe-frame install.sh uninstall.sh "$dest/"
+bin="${CARGO_TARGET_DIR:-target}/release"
+install -m 755 "$bin/quietframe" "$bin/quietframe-frame" install.sh uninstall.sh "$dest/"
 install -m 644 README.md ../LICENSE ../docs/images/quietframe.svg "$dest/"
 install -m 644 docs/*.png ../docs/images/CREDITS.md "$dest/docs/"
 python3 notices.py >"$dest/THIRD-PARTY-NOTICES.txt"

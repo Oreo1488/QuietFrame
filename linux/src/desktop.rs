@@ -1,16 +1,28 @@
 //! The desktop uses its own preferences and cursor. It never writes an
 //! image to the Hyprlock cache or changes Omarchy's current/background.
+pub mod fullscreen;
 use crate::{player, read, write_json, Paths, Prefs};
 use anyhow::{bail, ensure, Context, Result};
 use quietframe::{local, render, scan, Cursor, Photo};
 use serde::{Deserialize, Serialize};
 use std::{fs, os::unix::fs::MetadataExt, path::Path, time::Duration};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Desktop {
     pub enabled: bool,
+    pub pause_fullscreen: bool,
     pub prefs: Prefs,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            pause_fullscreen: true,
+            prefs: Prefs::default(),
+        }
+    }
 }
 
 impl Paths {
@@ -32,8 +44,8 @@ impl Paths {
             return Ok(d);
         }
         let desktop = Desktop {
-            enabled: false,
             prefs: lock.clone(),
+            ..Desktop::default()
         };
         self.save_desktop(&desktop)?;
         Ok(desktop)
@@ -81,6 +93,7 @@ pub enum Pause {
     Lock,
     Display,
     Battery,
+    Fullscreen,
 }
 
 fn locked(proc: &Path, uid: u32) -> bool {
@@ -97,9 +110,12 @@ fn locked(proc: &Path, uid: u32) -> bool {
     })
 }
 
-fn pause() -> Option<Pause> {
+fn pause(pause_fullscreen: bool) -> Option<Pause> {
     if locked(Path::new("/proc"), unsafe { libc::geteuid() }) {
         return Some(Pause::Lock);
+    }
+    if pause_fullscreen && fullscreen::active() {
+        return Some(Pause::Fullscreen);
     }
     if player::screen() == Some((0, 0)) {
         return Some(Pause::Display);
@@ -136,12 +152,17 @@ impl Sequence {
         }
     }
     // Commit only frames accepted by the still-active GTK playback task.
-    pub fn commit(&self, p: &Paths) -> Result<()> {
+    pub fn commit(&mut self, p: &Paths) -> Result<()> {
+        // A decoded frame stays at the front until the entire transition
+        // succeeds. A cancelled fade/blur retries exactly the same photo.
+        let index = self.order.next().context("Пустая очередь рабочего стола")?;
+        self.cursor.advance(&self.photos[index].path);
+        self.shown = true;
         write_json(&p.cache.join("desktop-cursor.json"), &self.cursor)
     }
-    pub fn step(&mut self, size: (u32, u32)) -> Result<Step> {
+    pub fn step(&mut self, size: (u32, u32), pause_fullscreen: bool) -> Result<Step> {
         let charge = player::battery(Path::new("/sys/class/power_supply"));
-        self.advance(size, charge, pause)
+        self.advance(size, charge, || pause(pause_fullscreen))
     }
     fn advance(
         &mut self,
@@ -185,15 +206,12 @@ impl Sequence {
                         return Ok(Step::Wait(reason));
                     }
                 }
-                self.order.next();
-                self.cursor.advance(path);
                 if let Some(rgb) = pixels {
                     // Cairo RGB24 on x86_64 is a four-byte native-endian BGRX pixel.
                     let mut pixels = image::DynamicImage::ImageRgb8(rgb).into_rgba8();
                     for pixel in pixels.as_mut().chunks_exact_mut(4) {
                         pixel.swap(0, 2);
                     }
-                    self.shown = true;
                     return Ok(Step::Frame {
                         pixels,
                         interval,
@@ -201,6 +219,8 @@ impl Sequence {
                         single: self.photos.len() == 1,
                     });
                 }
+                self.order.next();
+                self.cursor.advance(path);
             }
         }
         bail!("Нет доступных фото для рабочего стола")
@@ -242,6 +262,25 @@ mod tests {
     }
 
     #[test]
+    fn existing_desktop_defaults_to_auto_pause_without_modifying_lock() -> Result<()> {
+        let pdir = Profile::new();
+        let p = pdir.paths();
+        fs::write(
+            p.config.join("desktop.json"),
+            r#"{"enabled":true,"prefs":{"photos":{"ac":35},"smooth":true}}"#,
+        )?;
+        let mut d = p.desktop()?.unwrap();
+        assert!(d.enabled && d.pause_fullscreen);
+        d.pause_fullscreen = false;
+        p.save_desktop(&d)?;
+        let d = p.desktop()?.unwrap();
+        assert!(!d.pause_fullscreen);
+        assert_eq!(d.prefs.photos.ac, 35);
+        assert!(!p.config.join("settings.json").exists());
+        Ok(())
+    }
+
+    #[test]
     fn opt_in_and_only_copy_lock_profile_once() -> Result<()> {
         let dir = Profile::new();
         let p = dir.paths();
@@ -252,6 +291,7 @@ mod tests {
         assert!(p.desktop()?.is_none());
         let mut d = p.first_desktop(&lock)?;
         assert!(!d.enabled);
+        assert!(d.pause_fullscreen);
         assert_eq!(d.prefs.photos, lock.photos);
         d.enabled = true;
         d.prefs.photos.folders.clear();
@@ -338,11 +378,21 @@ mod tests {
         assert_eq!(pixels.get_pixel(0, 0).0, [70, 60, 50, 255]);
         assert_eq!(interval, Duration::from_secs(37));
         assert!(low);
+        // Interrupt between decoding and committing the first frame.
+        assert!(matches!(
+            seq.advance(size, None, || Some(Pause::Fullscreen))?,
+            Step::Wait(Pause::Fullscreen)
+        ));
+        let Step::Frame { pixels: retry, .. } = seq.advance(size, None, || None)? else {
+            panic!()
+        };
+        assert_eq!(pixels, retry);
+        assert!(!p.cache.join("desktop-cursor.json").exists());
+        seq.commit(&p)?;
         assert!(matches!(
             seq.advance(size, Some(12), || None)?,
             Step::Wait(Pause::Battery)
         ));
-        seq.commit(&p)?;
         let mut resumed = Sequence::new(&p, pref);
         let Step::Frame {
             pixels,

@@ -1,8 +1,8 @@
 use super::{layer, Ui};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use gtk::{gio, glib, prelude::*};
 use quietframe_omarchy::{
-    desktop::{Desktop, Pause, Sequence, Step},
+    desktop::{fullscreen, Desktop, Pause, Sequence, Step},
     Prefs,
 };
 use std::{
@@ -14,6 +14,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Playback {
     pub enabled: Cell<bool>,
+    pub pause_fullscreen: Cell<bool>,
     pub message: Cell<&'static str>,
     task: RefCell<Option<glib::JoinHandle<()>>>,
     pub background: RefCell<layer::Background>,
@@ -31,6 +32,76 @@ impl Playback {
 }
 
 impl Ui {
+    pub(super) fn set_fullscreen_pause(&self, enabled: bool) -> Result<()> {
+        if self.play.pause_fullscreen.get() != enabled {
+            // Persist just this option. Leave any unsaved gallery edits alone.
+            let mut desktop = self
+                .paths
+                .desktop()?
+                .context("Не найдены настройки рабочего стола")?;
+            desktop.pause_fullscreen = enabled;
+            self.paths.save_desktop(&desktop)?;
+            self.play.pause_fullscreen.set(enabled);
+        }
+        Ok(())
+    }
+
+    async fn fullscreen(&self) -> bool {
+        self.play.pause_fullscreen.get()
+            && gio::spawn_blocking(fullscreen::active)
+                .await
+                .unwrap_or(false)
+            && self.play.pause_fullscreen.get()
+    }
+
+    async fn countdown(&self, mut left: Duration, mut paused: bool) {
+        const CHECK: Duration = Duration::from_secs(1);
+        let playing = self.play.message.get();
+        let mut reported = false;
+        loop {
+            if paused != reported {
+                reported = paused;
+                if paused {
+                    self.paths.log("Рабочий стол • Пауза • полный экран");
+                    self.desktop_status("Пауза • полный экран");
+                } else {
+                    self.paths
+                        .log("Рабочий стол • показ продолжен после полного экрана");
+                    self.desktop_status(playing);
+                }
+            }
+            if !paused && left.is_zero() {
+                return;
+            }
+            let start = Instant::now();
+            glib::timeout_future(if paused { CHECK } else { left.min(CHECK) }).await;
+            let full = self.fullscreen().await;
+            if !paused {
+                left = left.saturating_sub(start.elapsed());
+            }
+            paused = full;
+        }
+    }
+
+    // Keep animation and commit in the same cancellable playback task.
+    async fn transition(&self) -> bool {
+        let start = Instant::now();
+        let mut checked = start;
+        loop {
+            glib::timeout_future(Duration::from_millis(33)).await;
+            if checked.elapsed() >= Duration::from_millis(95) {
+                if self.fullscreen().await {
+                    self.play.background.borrow().rollback();
+                    return false;
+                }
+                checked = Instant::now();
+            }
+            if !self.play.background.borrow().tick(start) {
+                return true;
+            }
+        }
+    }
+
     pub(super) fn select_target(self: &Rc<Self>, desktop: bool) -> Result<()> {
         if desktop == self.desktop.get() || self.busy.get() {
             return Ok(());
@@ -80,6 +151,7 @@ impl Ui {
                 "Включить слайд-шоу на рабочем столе?\n\nОдин кадр появится на всех мониторах. QuietFrame останется в трее, если он доступен. При отключении вернётся фон темы Omarchy.",true){return Ok(());}
             self.paths.save_desktop(&Desktop {
                 enabled: true,
+                pause_fullscreen: self.play.pause_fullscreen.get(),
                 prefs: prefs.clone(),
             })?;
             self.dirty.set(false);
@@ -112,6 +184,7 @@ impl Ui {
     pub(super) fn start_desktop(self: &Rc<Self>, prefs: Prefs) {
         if let Some(old) = self.play.task.take() {
             old.abort();
+            self.play.background.borrow().rollback();
         }
         self.play.enabled.set(true);
         self.desktop_status("Подготовка обоев…");
@@ -127,8 +200,11 @@ impl Ui {
                 // future discards a stale result without advancing the queue.
                 let size = layer::size();
                 let start = Instant::now();
+                let Some(ui) = weak.upgrade() else { return };
+                let auto_pause = ui.play.pause_fullscreen.get();
+                drop(ui);
                 let result = gio::spawn_blocking(move || {
-                    let step = seq.step(size);
+                    let step = seq.step(size, auto_pause);
                     (seq, step)
                 })
                 .await;
@@ -142,6 +218,10 @@ impl Ui {
                 let delay = match step {
                     Ok(Step::Wait(reason)) => {
                         let msg = match reason {
+                            Pause::Fullscreen => {
+                                ui.countdown(Duration::ZERO, true).await;
+                                continue;
+                            }
                             Pause::Lock => "Пауза • блокировка",
                             Pause::Display => "Пауза • дисплей",
                             Pause::Battery => "Пауза • заряд ≤ 15%",
@@ -167,7 +247,16 @@ impl Ui {
                             return;
                         };
                         let effect = layer::Effect::new(style.0, style.1, ui.look.get().reduce);
-                        ui.play.background.borrow_mut().show(surface, effect);
+                        if ui.fullscreen().await {
+                            drop(surface);
+                            ui.countdown(Duration::ZERO, true).await;
+                            continue;
+                        }
+                        let animated = ui.play.background.borrow_mut().show(surface, effect);
+                        if animated && !ui.transition().await {
+                            ui.countdown(Duration::ZERO, true).await;
+                            continue;
+                        }
                         if let Err(e) = seq.commit(&paths) {
                             paths.log(&format!("Рабочий стол • очередь • {e:#}"));
                         }
@@ -188,9 +277,11 @@ impl Ui {
                         if low {
                             Duration::from_secs(15)
                         } else {
-                            interval
+                            let remaining = interval
                                 .saturating_sub(start.elapsed())
-                                .max(Duration::from_millis(500))
+                                .max(Duration::from_millis(500));
+                            ui.countdown(remaining, false).await;
+                            continue;
                         }
                     }
                     Err(e) => {
@@ -207,6 +298,9 @@ impl Ui {
     }
 
     pub(super) fn attach_desktop(self: &Rc<Self>, cfg: Option<Desktop>) {
+        self.play
+            .pause_fullscreen
+            .set(cfg.as_ref().is_none_or(|d| d.pause_fullscreen));
         if let Some(d) = gtk::gdk::Display::default() {
             let weak = Rc::downgrade(self);
             d.connect_monitor_added(move |_, _| {

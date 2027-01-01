@@ -68,6 +68,7 @@ impl Ui {
         }
         let title = match id {
             1 => "Показ",
+            2 if self.desktop.get() => "Таймер и питание",
             2 => "Интервал смены фото",
             3 => "Журнал",
             _ => "Цвет и тема",
@@ -235,6 +236,13 @@ impl Ui {
             w.connect_clicked(move |_| field.set_value(times[i].get() as f64));
         }
         let low = check(body, "Пауза при заряде 15% и ниже", cfg.save_power);
+        let fullscreen = self.desktop.get().then(|| {
+            check(
+                body,
+                "Пауза в полноэкранном режиме",
+                self.play.pause_fullscreen.get(),
+            )
+        });
         let start = self.desktop.get().then(|| {
             check(
                 body,
@@ -246,6 +254,11 @@ impl Ui {
             return;
         }
         field.update();
+        if let Some(fullscreen) = fullscreen {
+            if let Err(e) = self.set_fullscreen_pause(fullscreen.is_active()) {
+                self.dialog(&format!("{e:#}"), false);
+            }
+        }
         if let Some(start) = start {
             if self.paths.startup_path().is_file() != start.is_active() {
                 if let Err(e) = self.paths.startup(start.is_active()) {
