@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip"><b>Download QuietFrame 1.0.0 for Windows x64</b></a> ·
+  <a href="https://github.com/Oreo1488/QuietFrame/releases/download/v1.1.0/QuietFrame-1.1.0-win64.zip"><b>Download QuietFrame 1.1.0 for Windows x64</b></a> ·
   <a href="docs/GUIDE.en.md">User guide</a> ·
   <a href="https://github.com/Oreo1488/QuietFrame/tree/linux/omarchy">Linux · Omarchy</a> ·
   <a href="README.md">Русский</a>
@@ -23,11 +23,17 @@ Keep family photos on your desktop and show landscapes on the lock screen. Each 
 
 [![QuietFrame 1.0.0 in dark mode with a photo grid and a desktop wallpaper preview](docs/images/gallery.png)](docs/images/gallery.png)
 
-## What's new in 1.0.0
+## What's new in 1.1.0
+
+**Automatic fullscreen pause.** When a game, video or browser fills the screen, QuietFrame pauses the desktop slideshow. Return to the desktop and the countdown resumes from the same photo. If a blur transition is interrupted, QuietFrame restores the last sharp frame.
+
+This option is on by default. To turn it off, select **Рабочий стол** (Desktop), click the interval below the photo or press <kbd>T</kbd>, then toggle **Пауза в полноэкранном режиме** (Fullscreen pause). Lock screen playback is independent.
+
+## Features
 
 | [Playback](docs/images/playback.png) | [Timer](docs/images/timer.png) | [Color and theme](docs/images/palette.png) |
 |:---:|:---:|:---:|
-| [![Transitions and framing in the AMOLED theme](docs/images/playback.png)](docs/images/playback.png) | [![Separate AC and battery timers below the preview](docs/images/timer.png)](docs/images/timer.png) | [![Beige theme with a blue palette](docs/images/palette.png)](docs/images/palette.png) |
+| [![Transitions and framing in the AMOLED theme](docs/images/playback.png)](docs/images/playback.png) | [![Timer and power settings with the fullscreen pause switch](docs/images/timer.png)](docs/images/timer.png) | [![Beige theme with a blue palette](docs/images/palette.png)](docs/images/palette.png) |
 
 - **Gallery.** Mix entire folders with individual photos from different locations. Switch between grid and list views. Click a photo to preview it and use its checkbox to include it in the slideshow.
 - **Desktop transitions.** Open **Показ** (Playback) at the top right to choose **Плавно** (Fade), **Размытие** (Blur) or **Сразу** (Instant). Timed and manual changes now use the same playback method as the transition test.
@@ -36,7 +42,7 @@ Keep family photos on your desktop and show landscapes on the lock screen. Each 
 
 ## Quick start
 
-1. Extract the [Windows 11 x64 ZIP](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/QuietFrame-1.0.0-win64.zip) to a permanent folder and run `QuietFrame.exe`. Windows 11 Home is supported. Rust is only needed to build from source.
+1. Extract the [Windows 11 x64 ZIP](https://github.com/Oreo1488/QuietFrame/releases/download/v1.1.0/QuietFrame-1.1.0-win64.zip) to a permanent folder and run `QuietFrame.exe`. Windows 11 Home is supported. Rust is only needed to build from source.
 2. Choose **Рабочий стол** (Desktop) or **Блокировка** (Lock screen). Drag folders or individual photos from File Explorer. QuietFrame reads JPEG, PNG, BMP and WebP files on local drives.
 3. Check at least two photos. The play button below the image starts a preview. Click **Включить** (Enable) at the bottom right to change the Windows background.
 
@@ -62,17 +68,17 @@ In the log, click **Копировать файл** (Copy file) or press <kbd>Ct
 </details>
 
 <details>
-<summary><b>How do I upgrade and why does the app still show a beta number?</b></summary>
+<summary><b>How do I upgrade to 1.1.0?</b></summary>
 
-Release 1.0.0 ships the tested `1.0.0-beta.1+fix.4` build unchanged. If you already use that build, you can skip the update. To upgrade from an earlier version, quit QuietFrame from the tray and replace the EXE at its existing path.
+Quit QuietFrame from the tray menu, replace `QuietFrame.exe` at the same path and launch it. Your photo collections and settings are preserved.
 
-The executable is unsigned. [SHA-256 checksums](https://github.com/Oreo1488/QuietFrame/releases/download/v1.0.0/SHA256SUMS.txt) · [Upgrade instructions](docs/GUIDE.en.md) · [Changelog](CHANGELOG.md)
+The executable is unsigned. [SHA-256 checksums](https://github.com/Oreo1488/QuietFrame/releases/download/v1.1.0/SHA256SUMS.txt) · [Upgrade instructions](docs/GUIDE.en.md) · [Changelog](CHANGELOG.md)
 
 </details>
 
 ## Linux
 
-Omarchy x86_64 with Hyprland and Hyprlock has a [separate 0.8.0-beta.1 release](https://github.com/Oreo1488/QuietFrame/releases/tag/linux-v0.8.0-beta.1). [Installation and setup](https://github.com/Oreo1488/QuietFrame/blob/linux/omarchy/linux/README.md)
+Omarchy x86_64 with Hyprland and Hyprlock has a [separate 1.0.0-beta.1 release](https://github.com/Oreo1488/QuietFrame/releases/tag/linux-v1.0.0-beta.1). [Installation and setup](https://github.com/Oreo1488/QuietFrame/blob/linux/omarchy/linux/README.md)
 
 ## Build for Windows
 
